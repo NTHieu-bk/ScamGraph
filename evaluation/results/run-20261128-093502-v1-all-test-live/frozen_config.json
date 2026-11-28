@@ -1,0 +1,11 @@
+﻿{
+  "provider": "Gemini",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "chatModel": "gemini-3.5-flash-lite",
+  "embeddingModel": "gemini-embedding-001",
+  "embeddingDimension": 1536,
+  "promptVersion": "v4.1",
+  "descriptorVersion": "desc-v1",
+  "topK": 5,
+  "minimumSimilarity": 0.65
+}

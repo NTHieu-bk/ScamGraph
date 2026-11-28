@@ -1,0 +1,31 @@
+﻿{
+  "runId": "run-20261128-092634-v2-all-test-live",
+  "executedAtUtc": "2026-11-28T09:26:34.2970072+00:00",
+  "updatedAtUtc": "2026-11-28T09:34:48.1308747+00:00",
+  "status": "completed",
+  "stopReason": null,
+  "datasetVariant": "v2",
+  "datasetFile": "challenge_hard_v2.jsonl",
+  "datasetSha256": "153b05ffae0fdce106fdb9026a2ac15697d2adf8c130458c5395ea003fe5da65",
+  "supportCardsFile": "support_pattern_cards_v2.json",
+  "supportCardsSha256": "ad528ce0aa30742256b21f8ae30cf47c516aa3622dd1923b2372b7865520c9bd",
+  "split": "test",
+  "splitContentSha256": "cb0e440789dfac57d94f3347b374e1d0d29a5fcefabc84a21f7a514fda51cbe1",
+  "aiMode": "live",
+  "configSha256": "4b7e63dd9f5c91e2ac888154a4f57da0a49c3eaad7022f5e32866af81a729daa",
+  "baselinesExecuted": [
+    "A",
+    "B",
+    "C",
+    "D_NO_CARDS",
+    "D"
+  ],
+  "throttling": {
+    "chatDelayMs": 3500,
+    "embedDelayMs": 500,
+    "maxRunnerRetries": 4
+  },
+  "isMockSmokeNotLiveBenchmark": false,
+  "pairedAblationReusedExtractionAndEmbedding": true,
+  "pricingRatesConfigured": false
+}

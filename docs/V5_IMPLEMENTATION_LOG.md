@@ -193,3 +193,21 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - `.env` currently still has `AI__ChatModel=gemini-4-hydrogen` (edited externally); must lock `AI__ChatModel=gemini-3.5-flash-lite` for reliable `0%` error execution.
   - Gemini Free Tier applies per-minute (RPM) and per-day (RPD) limits; running `v1` (`290`–`470` calls per split) continuously may need optional inter-request pacing (`--delay-ms`) or split baseline execution (`A`, `B`, `C`, `D`) if RPM triggers `429`/`503`.
 - **Next action:** Stop and present pilot report + full M1.4 execution plan to owner for approval before running full `v1`/`v2` validation & held-out test benchmarks.
+
+---
+
+## Milestone M1.4 (Completed) & Task 6 Regression Closure — Full Live Benchmark V1/V2
+- **Status:** `PASS_LIVE` (`$0.00` actual cost on Google AI Studio Free Tier; `0` errors across all 4 official runs)
+- **Commits:** `eec09ec` (opt-in throttling/checkpoint/resume, `--frozen-config`, ambiguous & embedding-usage metric clarity, narrow SQLite/PG unique constraint check, PG `FOR UPDATE` on Reject/Revoke, real-PG V1→V2 race matrix, Gemini error contract tests) + benchmark report commit.
+- **Locked Configuration (`configSha256: 4b7e63dd...`):** `Provider=Gemini`, `ChatModel=gemini-3.5-flash-lite`, `EmbeddingModel=gemini-embedding-001`, `EmbeddingDimension=1536`, `PromptVersion=v4.1`, `DescriptorVersion=desc-v1`, `TopK=5`, `MinimumSimilarity=0.65`.
+- **Task 6 Regression Verification (`PASS`):**
+  - `dotnet build ScamGraph.sln --no-restore` → Exit `0`, `0 Warning(s), 0 Error(s)`.
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION`: **`21/21` unit tests + `12/12` integration tests (`0` failed, `0` skipped)** — verified real PostgreSQL `17.12` + `pgvector 0.8.7` V1→V2 approve/supersede, RAG retrieves ONLY V2, historical V1 citation preserved, stale PATCH 409, parallel Approve vs Reject `[OK, Conflict]`, parallel Approve V3 vs Revoke V2 (0 500s, <=1 active), Reset cleanup, narrow SQLite extended code (`2067`/`1555`) check, plus Gemini array 404/429/null-usage unit contracts & live Gemini `404` error handling check.
+- **Official Live Benchmark Artifacts (Zero errors, `$0.00`):**
+  1. `V2 validation (ALL)`: `evaluation/results/run-20261128-065500-v2-all-validation-live/` (`A` F1=N/A; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`; `D` PatR@5=`1.0000`; `0` errors, `5` retries).
+  2. `V1 validation (ALL)`: `evaluation/results/run-20261128-065859-v1-all-validation-live/` (`A` DecF1=`0.8500`, FPR=`0.7500`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`, PatR@5=`1.0000`; resumed cleanly via `--resume-dir` after transient network drop; `0` errors).
+  3. `V2 held-out test (ALL, --frozen-config)`: `evaluation/results/run-20261128-092634-v2-all-test-live/` (`A` DecF1=`0.2500`, FPR=`0.2500`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`; `D` PatR@5=`1.0000`; `0` errors, `0` retries).
+  4. `V1 held-out test (ALL, --frozen-config)`: `evaluation/results/run-20261128-093502-v1-all-test-live/` (`A` DecF1=`0.8387`, FPR=`0.5000`; `B` DecF1=`1.0000`; `C` DecF1=`1.0000`, PatR@5=`0.9667`; `D_NO_CARDS` DecF1=`1.0000`, PessF1=`0.9831`, Abstain=`1` on `SYN-FAMI-11`; `D` DecF1=`0.9836`, PessF1=`0.9836`, FPR=`0.0833` (`1` FP `SYN-BENG-25`), PatR@5=`1.0000`, QuoteGrounded=`1.0000`; `0` errors, `0` retries).
+- **Benchmark Report:** `docs/V5_BENCHMARK_REPORT.md`.
+- **Gate `G1` status:** Remains `BLOCKED` strictly pending `M1.5` (Owner-approved public HTTPS staging deployment & external E2E). All local M1 criteria (`M1.0`–`M1.4`) are now `PASS` / `PASS_LIVE`.
+- **Next milestone recommendation (do not execute yet):** Present `docs/V5_BENCHMARK_REPORT.md` to owner for sign-off; request owner decision on **M1.5 (Staging HTTPS hosting choice)** and/or starting **M2 (ScamGraph Protect text-first)**.
