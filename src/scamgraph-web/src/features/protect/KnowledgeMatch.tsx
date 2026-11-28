@@ -1,7 +1,9 @@
 import { Alert, Box, Chip, Paper, Stack, Typography } from '@mui/material';
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
-import type { SafeProtectResult } from './protectUtils';
+import UpdateRoundedIcon from '@mui/icons-material/UpdateRounded';
+import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded';
+import { getCardStatusMeta, type SafeProtectResult } from './protectUtils';
 
 interface KnowledgeMatchProps {
   result: SafeProtectResult;
@@ -51,16 +53,23 @@ export function KnowledgeMatch({ result }: KnowledgeMatchProps) {
 
         <Stack spacing={1.25}>
           {patternCitations.map((citation, idx) => {
-            const isRevoked = citation.cardCurrentStatus === 'revoked';
+            const statusMeta = getCardStatusMeta(citation.cardCurrentStatus);
+            const isWarning = citation.cardCurrentStatus === 'revoked';
+            const isSuperseded = citation.cardCurrentStatus === 'superseded';
+            const boxStyle = isWarning
+              ? { bgcolor: '#FFFBEB', borderColor: '#FDE68A' }
+              : statusMeta.isActive
+                ? { bgcolor: '#F5F3FF', borderColor: '#DDD6FE' }
+                : { bgcolor: '#F8F9FC', borderColor: '#E5E7EB' };
+
             return (
               <Box
                 key={`${citation.patternCode}-${citation.versionNo}-${idx}`}
                 sx={{
                   p: 1.75,
                   borderRadius: 3,
-                  bgcolor: isRevoked ? '#FFFBEB' : '#F5F3FF',
                   border: '1px solid',
-                  borderColor: isRevoked ? '#FDE68A' : '#DDD6FE',
+                  ...boxStyle,
                 }}
               >
                 <Stack spacing={0.75}>
@@ -68,12 +77,21 @@ export function KnowledgeMatch({ result }: KnowledgeMatchProps) {
                     <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#0F172A' }}>
                       {citation.title}
                     </Typography>
-                    {isRevoked && (
+                    {!statusMeta.isActive && statusMeta.badgeLabel && (
                       <Chip
                         size="small"
-                        color="warning"
-                        icon={<WarningAmberRoundedIcon />}
-                        label="Đã thu hồi — Chỉ đối chiếu lịch sử"
+                        color={isWarning ? 'warning' : isSuperseded ? 'info' : 'default'}
+                        variant={statusMeta.tone === 'default' ? 'outlined' : 'filled'}
+                        icon={
+                          isWarning ? (
+                            <WarningAmberRoundedIcon />
+                          ) : isSuperseded ? (
+                            <UpdateRoundedIcon />
+                          ) : (
+                            <HelpOutlineRoundedIcon />
+                          )
+                        }
+                        label={statusMeta.badgeLabel}
                       />
                     )}
                   </Stack>
@@ -82,13 +100,17 @@ export function KnowledgeMatch({ result }: KnowledgeMatchProps) {
                     {citation.matchReason}
                   </Typography>
 
-                  {isRevoked ? (
+                  {isWarning ? (
                     <Alert severity="warning" variant="outlined" sx={{ mt: 0.5 }}>
-                      Mẫu thủ đoạn này đã được chuyên viên thu hồi sau thời điểm đánh giá trước đó và không còn hiệu lực cho các lượt kiểm tra mới.
+                      {statusMeta.note}
+                    </Alert>
+                  ) : !statusMeta.isActive ? (
+                    <Alert severity="info" variant="outlined" sx={{ mt: 0.5 }}>
+                      {statusMeta.note}
                     </Alert>
                   ) : (
                     <Typography variant="caption" sx={{ fontWeight: 700, color: '#4C1D95' }}>
-                      Tri thức đã được chuyên viên kiểm chứng · Đối chiếu hành vi tương đồng, không tự động kết luận danh tính người gửi.
+                      {statusMeta.note}
                     </Typography>
                   )}
                 </Stack>

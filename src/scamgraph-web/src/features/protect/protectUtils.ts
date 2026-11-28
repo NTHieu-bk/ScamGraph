@@ -21,6 +21,7 @@ export interface SafeProtectResult {
   reportId: string;
   status: ReportStatus;
   sourceTextRedacted: string;
+  hasVerifiedRedactedSource?: boolean;
   createdAt: string;
   errorCode: string | null;
   errorMessage: string | null;
@@ -97,11 +98,58 @@ export function toSafeProtectResult(detail: ReporterReportDetail): SafeProtectRe
     reportId: detail.reportId,
     status: detail.status,
     sourceTextRedacted: detail.sourceTextRedacted,
+    hasVerifiedRedactedSource: typeof detail.sourceTextRedacted === 'string',
     createdAt: detail.createdAt,
     errorCode: detail.errorCode ?? null,
     errorMessage: detail.errorMessage ?? null,
     assessment,
   };
+}
+
+export interface CardStatusMeta {
+  label: string;
+  badgeLabel: string | null;
+  isActive: boolean;
+  tone: 'primary' | 'info' | 'warning' | 'default';
+  note: string;
+}
+
+export function getCardStatusMeta(status: string | null | undefined): CardStatusMeta {
+  const normalized = (status ?? '').trim().toLowerCase();
+  switch (normalized) {
+    case 'active':
+      return {
+        label: 'Đang hiệu lực',
+        badgeLabel: null,
+        isActive: true,
+        tone: 'primary',
+        note: 'Tri thức đã được chuyên viên kiểm chứng · Đối chiếu hành vi tương đồng, không tự động kết luận danh tính người gửi.',
+      };
+    case 'superseded':
+      return {
+        label: 'Đã được thay thế bởi phiên bản mới',
+        badgeLabel: 'Đã được thay thế bởi phiên bản mới',
+        isActive: false,
+        tone: 'info',
+        note: 'Trích dẫn này phản ánh phiên bản tri thức tại thời điểm đánh giá trước đó; hiện đã có phiên bản mới hơn thay thế.',
+      };
+    case 'revoked':
+      return {
+        label: 'Đã thu hồi',
+        badgeLabel: 'Đã thu hồi',
+        isActive: false,
+        tone: 'warning',
+        note: 'Mẫu thủ đoạn này đã được chuyên viên thu hồi sau thời điểm đánh giá trước đó và không còn hiệu lực cho các lượt kiểm tra mới.',
+      };
+    default:
+      return {
+        label: 'Chưa xác định trạng thái',
+        badgeLabel: 'Chưa xác định trạng thái',
+        isActive: false,
+        tone: 'default',
+        note: 'Trạng thái hiệu lực hiện tại của mẫu đối chiếu này chưa xác định; thông tin chỉ phản ánh thời điểm phân tích.',
+      };
+  }
 }
 
 export function deriveProtectOutcome(detail: SafeProtectResult): ProtectOutcomeTier {

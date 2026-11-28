@@ -11,6 +11,7 @@ import {
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { HighlightedSourceText } from '../../components/StatusBadges';
 import {
+  getCardStatusMeta,
   getOutcomeMeta,
   localizeIndicatorKind,
   localizeUnknownOrCondition,
@@ -82,24 +83,35 @@ export function ProtectDetailsAccordion({ result }: ProtectDetailsAccordionProps
             </Box>
           )}
 
-          <Box>
-            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
-              Nội dung đã che thông tin nhạy cảm
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-              Số điện thoại, số tài khoản hoặc định danh cá nhân (nếu có) đã được ẩn bớt trước khi lưu.
-            </Typography>
-            <Box
-              sx={{
-                p: 1.75,
-                borderRadius: 2.5,
-                bgcolor: '#F8F9FC',
-                border: '1px solid #E5E7EB',
-              }}
-            >
-              <HighlightedSourceText text={result.sourceTextRedacted} highlights={highlights} />
+          {result.hasVerifiedRedactedSource !== false && result.sourceTextRedacted.length > 0 ? (
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Nội dung đã che thông tin nhạy cảm
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                Số điện thoại, số tài khoản hoặc định danh cá nhân (nếu có) đã được ẩn bớt trước khi lưu.
+              </Typography>
+              <Box
+                sx={{
+                  p: 1.75,
+                  borderRadius: 2.5,
+                  bgcolor: '#F8F9FC',
+                  border: '1px solid #E5E7EB',
+                }}
+              >
+                <HighlightedSourceText text={result.sourceTextRedacted} highlights={highlights} />
+              </Box>
             </Box>
-          </Box>
+          ) : (
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Nội dung đã che thông tin nhạy cảm
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Chưa có bản lưu đã ẩn thông tin nhạy cảm từ máy chủ cho lượt kiểm tra gián đoạn này.
+              </Typography>
+            </Box>
+          )}
 
           {assessment && assessment.exclusionChecks.length > 0 && (
             <Box>
@@ -162,17 +174,18 @@ export function ProtectDetailsAccordion({ result }: ProtectDetailsAccordionProps
             </Typography>
             {assessment && assessment.patternCitations.length > 0 && (
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-                {assessment.patternCitations.map((c, idx) => (
-                  <Chip
-                    key={`${c.patternCode}-${c.versionNo}-${idx}`}
-                    size="small"
-                    variant="outlined"
-                    color={c.cardCurrentStatus === 'revoked' ? 'warning' : 'primary'}
-                    label={`${c.patternCode} · v${c.versionNo} (${
-                      c.cardCurrentStatus === 'revoked' ? 'Đã thu hồi' : 'Đang hiệu lực'
-                    })`}
-                  />
-                ))}
+                {assessment.patternCitations.map((c, idx) => {
+                  const statusMeta = getCardStatusMeta(c.cardCurrentStatus);
+                  return (
+                    <Chip
+                      key={`${c.patternCode}-${c.versionNo}-${idx}`}
+                      size="small"
+                      variant="outlined"
+                      color={statusMeta.tone === 'default' ? undefined : statusMeta.tone}
+                      label={`${c.patternCode} · v${c.versionNo} (${statusMeta.label})`}
+                    />
+                  );
+                })}
               </Stack>
             )}
           </Box>

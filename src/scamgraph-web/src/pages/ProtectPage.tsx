@@ -40,13 +40,17 @@ export function ProtectPage() {
   } = useProtectShell();
 
   const [phase, setPhase] = useState<ProtectPhase>('input');
+
+  // Strict separation: current draft composer state
   const [text, setText] = useState('');
-  const [submittedTextSnapshot, setSubmittedTextSnapshot] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-
   const [idempotencyKey, setIdempotencyKey] = useState<string>(generateIdempotencyKey);
-  const [pendingReportId, setPendingReportId] = useState<string | null>(null);
+  const [draftPendingReportId, setDraftPendingReportId] = useState<string | null>(null);
+  const [draftRedactedText, setDraftRedactedText] = useState<string | null>(null);
+  const [submittedDraftSnapshot, setSubmittedDraftSnapshot] = useState('');
+
+  // Strict separation: rendered result & error state
   const [requestError, setRequestError] = useState<MappedProtectError | null>(null);
   const [result, setResult] = useState<SafeProtectResult | null>(null);
   const [isHistoricalResult, setIsHistoricalResult] = useState(false);
@@ -69,13 +73,14 @@ export function ProtectPage() {
     abortActiveRequest();
     setPhase('input');
     setText('');
-    setSubmittedTextSnapshot('');
+    setSubmittedDraftSnapshot('');
     setConsentChecked(false);
     setValidationError(null);
     setRequestError(null);
     setResult(null);
     setIsHistoricalResult(false);
-    setPendingReportId(null);
+    setDraftPendingReportId(null);
+    setDraftRedactedText(null);
     setActiveHistoryReportId(null);
     setIdempotencyKey(generateIdempotencyKey());
   }, [sessionVersion, abortActiveRequest, setActiveHistoryReportId]);
@@ -84,7 +89,6 @@ export function ProtectPage() {
     return () => abortActiveRequest();
   }, [abortActiveRequest]);
 
-  // Move focus & scroll cleanly to result heading when entering result state
   useEffect(() => {
     if (phase === 'result' && result && shouldFocusResultRef.current) {
       shouldFocusResultRef.current = false;
@@ -98,6 +102,7 @@ export function ProtectPage() {
     }
   }, [phase, result]);
 
+  // History selection must never overwrite user's unsent draft text or draftPendingReportId.
   const handleSelectHistoryItem = useCallback(
     async (reportId: string) => {
       if (!session) return;
@@ -115,8 +120,6 @@ export function ProtectPage() {
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         const safe = toSafeProtectResult(detail);
         setResult(safe);
-        setSubmittedTextSnapshot(safe.sourceTextRedacted);
-        setPendingReportId(safe.status === 'failed' ? safe.reportId : null);
         setIsHistoricalResult(true);
         setActiveHistoryReportId(reportId);
         shouldFocusResultRef.current = true;
@@ -141,10 +144,11 @@ export function ProtectPage() {
     return () => registerSelectHistoryHandler(null);
   }, [registerSelectHistoryHandler, handleSelectHistoryItem]);
 
-  const invalidateOldResultState = useCallback(() => {
+  const invalidateDraftSubmission = useCallback(() => {
     setResult(null);
     setIsHistoricalResult(false);
-    setPendingReportId(null);
+    setDraftPendingReportId(null);
+    setDraftRedactedText(null);
     setActiveHistoryReportId(null);
     setRequestError(null);
     setValidationError(null);
@@ -153,37 +157,31 @@ export function ProtectPage() {
 
   const handleTextChange = (nextText: string) => {
     setText(nextText);
-    if (result || pendingReportId || requestError || validationError || isHistoricalResult) {
-      invalidateOldResultState();
+    if (result || draftPendingReportId || requestError || validationError || isHistoricalResult) {
+      invalidateDraftSubmission();
     }
   };
 
   const handleSelectScenario = (scenarioText: string) => {
     setText(scenarioText);
-    invalidateOldResultState();
+    invalidateDraftSubmission();
   };
 
   const handleClear = () => {
     abortActiveRequest();
     setText('');
-    setSubmittedTextSnapshot('');
+    setSubmittedDraftSnapshot('');
     setConsentChecked(false);
     setPhase('input');
-    invalidateOldResultState();
+    invalidateDraftSubmission();
   };
 
   const handleEditCurrentInput = () => {
     abortActiveRequest();
-    const restoreText = text || submittedTextSnapshot;
+    const restoreText = text || submittedDraftSnapshot;
     setText(restoreText);
     setPhase('input');
-    setResult(null);
-    setIsHistoricalResult(false);
-    setPendingReportId(null);
-    setActiveHistoryReportId(null);
-    setRequestError(null);
-    setValidationError(null);
-    setIdempotencyKey(generateIdempotencyKey());
+    invalidateDraftSubmission();
     requestAnimationFrame(() => {
       document.getElementById('protect-message-input')?.focus();
     });
@@ -196,7 +194,12 @@ export function ProtectPage() {
     });
   };
 
-  const runAnalysisFlow = async (targetReportId: string | null, inputSnapshot: string) => {
+  const runAnalysisFlow = async (opts: {
+    targetReportId: string | null;
+    inputSnapshot: string;
+    initialRedactedText: string | null;
+    historical: boolean;
+  }) => {
     abortActiveRequest();
     const seq = requestSeqRef.current;
     const controller = new AbortController();
@@ -206,17 +209,21 @@ export function ProtectPage() {
     setRequestError(null);
     setValidationError(null);
 
-    let reportId = targetReportId;
+    let reportId = opts.targetReportId;
+    let verifiedRedacted = opts.initialRedactedText;
+
     try {
       if (!reportId) {
         const created = await apiClient.submitReport(
-          inputSnapshot,
+          opts.inputSnapshot,
           idempotencyKey,
           controller.signal
         );
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         reportId = created.reportId;
-        setPendingReportId(reportId);
+        verifiedRedacted = created.sourceTextRedacted;
+        setDraftPendingReportId(reportId);
+        setDraftRedactedText(created.sourceTextRedacted);
       }
 
       const analyzed = await apiClient.analyzeReport<ReporterReportDetail>(
@@ -227,11 +234,16 @@ export function ProtectPage() {
 
       const safe = toSafeProtectResult(analyzed);
       setResult(safe);
-      setSubmittedTextSnapshot(inputSnapshot);
-      setIsHistoricalResult(false);
+      setIsHistoricalResult(opts.historical);
       setActiveHistoryReportId(safe.reportId);
-      setPendingReportId(safe.status === 'failed' ? safe.reportId : null);
-      setIdempotencyKey(generateIdempotencyKey());
+
+      if (!opts.historical) {
+        setSubmittedDraftSnapshot(opts.inputSnapshot);
+        setDraftPendingReportId(safe.status === 'failed' ? safe.reportId : null);
+        setDraftRedactedText(safe.sourceTextRedacted);
+        setIdempotencyKey(generateIdempotencyKey());
+      }
+
       shouldFocusResultRef.current = true;
       setPhase('result');
       void refreshHistory();
@@ -239,14 +251,17 @@ export function ProtectPage() {
       if (isAbortError(err) || seq !== requestSeqRef.current) return;
       const mapped = mapProtectError(err);
       if (reportId) {
-        // Persist report ID and render unified 'failed' outcome card so user has clear safety fallback & retry.
-        setSubmittedTextSnapshot(inputSnapshot);
-        setPendingReportId(reportId);
-        setIsHistoricalResult(false);
+        // Never leak raw inputSnapshot into sourceTextRedacted on error: use server-verified redacted text only.
+        setIsHistoricalResult(opts.historical);
+        if (!opts.historical) {
+          setSubmittedDraftSnapshot(opts.inputSnapshot);
+          setDraftPendingReportId(reportId);
+        }
         setResult({
           reportId,
           status: 'failed',
-          sourceTextRedacted: inputSnapshot,
+          sourceTextRedacted: verifiedRedacted ?? '',
+          hasVerifiedRedactedSource: verifiedRedacted !== null,
           createdAt: new Date().toISOString(),
           errorCode: mapped.code ?? 'ANALYSIS_INTERRUPTED',
           errorMessage: mapped.message,
@@ -289,14 +304,34 @@ export function ProtectPage() {
       return;
     }
 
-    await runAnalysisFlow(pendingReportId, text);
+    await runAnalysisFlow({
+      targetReportId: draftPendingReportId,
+      inputSnapshot: text,
+      initialRedactedText: draftRedactedText,
+      historical: false,
+    });
   };
 
   const handleRetryAnalyze = async () => {
     if (phase === 'analyzing' || !session) return;
-    const targetId = pendingReportId || result?.reportId;
+    if (isHistoricalResult && result) {
+      await runAnalysisFlow({
+        targetReportId: result.reportId,
+        inputSnapshot: result.sourceTextRedacted,
+        initialRedactedText: result.hasVerifiedRedactedSource !== false ? result.sourceTextRedacted : null,
+        historical: true,
+      });
+      return;
+    }
+
+    const targetId = result?.reportId ?? draftPendingReportId;
     if (!targetId) return;
-    await runAnalysisFlow(targetId, submittedTextSnapshot || text);
+    await runAnalysisFlow({
+      targetReportId: targetId,
+      inputSnapshot: submittedDraftSnapshot || text,
+      initialRedactedText: draftRedactedText,
+      historical: false,
+    });
   };
 
   const handleCancelAnalyzing = () => {

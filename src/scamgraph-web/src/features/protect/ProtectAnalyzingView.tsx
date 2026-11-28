@@ -59,15 +59,20 @@ export function ProtectAnalyzingView({ onCancel }: ProtectAnalyzingViewProps) {
             </Typography>
           </Stack>
 
-          <Button
-            type="button"
-            variant="text"
-            color="inherit"
-            onClick={onCancel}
-            sx={{ color: 'text.secondary' }}
-          >
-            Hủy kiểm tra
-          </Button>
+          <Stack spacing={0.5} alignItems="center">
+            <Button
+              type="button"
+              variant="text"
+              color="inherit"
+              onClick={onCancel}
+              sx={{ color: 'text.secondary' }}
+            >
+              Hủy kiểm tra
+            </Button>
+            <Typography variant="caption" color="text.secondary">
+              Hủy chờ trên trình duyệt (yêu cầu đã gửi có thể vẫn đang hoàn tất trên máy chủ).
+            </Typography>
+          </Stack>
         </Stack>
       </Paper>
     </Box>
