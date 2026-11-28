@@ -32,7 +32,7 @@ export function ReviewActions({
   const trimmed = reason.trim();
 
   return (
-    <Box sx={{ pt: 0.5 }}>
+    <Box id="discovery-review-actions" sx={{ pt: 0.5 }}>
       <Divider sx={{ mb: 2 }} />
       <Stack spacing={1.5}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A' }}>

@@ -52,7 +52,7 @@ public sealed class FeatureFlagsOptions
     public const string SectionName = "Features";
     public bool ProtectEnabled { get; set; } = true;
     public bool DiscoveryEnabled { get; set; } = true;
-    public bool DashboardEnabled { get; set; } = false;
+    public bool DashboardEnabled { get; set; } = true;
     public bool ImageInputEnabled { get; set; } = false;
 }
 

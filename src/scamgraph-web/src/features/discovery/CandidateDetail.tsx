@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
+  Collapse,
   Divider,
   Paper,
   Skeleton,
@@ -11,8 +13,11 @@ import {
 } from '@mui/material';
 import LaunchRoundedIcon from '@mui/icons-material/LaunchRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
+import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import type { DiscoveryCandidateDetail } from '../../api/types';
+import { formatCandidateHeading, localizeSuspectedType } from './discoveryUtils';
 
 interface CandidateDetailProps {
   detail: DiscoveryCandidateDetail | null;
@@ -35,6 +40,8 @@ export function CandidateDetail({
   scanning,
   reviewActionsNode,
 }: CandidateDetailProps) {
+  const [techOpen, setTechOpen] = useState(false);
+
   if (loading) {
     return (
       <Paper sx={{ p: 2.5, borderRadius: 3 }}>
@@ -75,16 +82,65 @@ export function CandidateDetail({
               label={`${detail.memberCount} báo cáo thành viên`}
               sx={{ bgcolor: '#F5F3FF', color: '#6D28D9', fontWeight: 700 }}
             />
-            <Chip size="small" className="sg-mono" label={detail.algorithmVersion} />
-            <Chip size="small" className="sg-mono" label={detail.embeddingModel} />
-            <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+            <Typography variant="caption" color="text.secondary">
               Cửa sổ {detail.lookbackDays} ngày
             </Typography>
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 'auto' }}>
+              <Button
+                size="small"
+                color="inherit"
+                endIcon={
+                  <ExpandMoreRoundedIcon
+                    sx={{
+                      transform: techOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                      transition: 'transform 160ms ease',
+                    }}
+                  />
+                }
+                onClick={() => setTechOpen((prev) => !prev)}
+                sx={{ color: '#475569', fontSize: '0.78rem' }}
+              >
+                Chi tiết kỹ thuật
+              </Button>
+              {detail.status === 'pending_review' && !detail.isStale && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<ArrowDownwardRoundedIcon fontSize="small" />}
+                  onClick={() =>
+                    document
+                      .getElementById('discovery-review-actions')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  }
+                  sx={{ borderColor: '#DDD6FE', color: '#6D28D9', fontWeight: 700 }}
+                >
+                  Đi tới rà soát
+                </Button>
+              )}
+            </Stack>
           </Stack>
 
           <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mt: 1 }}>
+            {formatCandidateHeading(detail.summary)}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
             {detail.summary}
           </Typography>
+
+          <Collapse in={techOpen}>
+            <Stack
+              direction="row"
+              spacing={0.75}
+              flexWrap="wrap"
+              useFlexGap
+              sx={{ mt: 1, p: 1, borderRadius: 2, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}
+            >
+              <Chip size="small" className="sg-mono" label={`Thuật toán: ${detail.algorithmVersion}`} />
+              <Chip size="small" className="sg-mono" label={`Embedding: ${detail.embeddingModel}`} />
+              <Chip size="small" className="sg-mono" label={`Chiều: ${detail.dimension}`} />
+              <Chip size="small" className="sg-mono" label={`Descriptor: ${detail.descriptorVersion}`} />
+            </Stack>
+          </Collapse>
 
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
@@ -223,7 +279,12 @@ export function CandidateDetail({
                     />
                   )}
                   <Chip size="small" color={rl.color} label={rl.label} sx={{ height: 22 }} />
-                  <Chip size="small" variant="outlined" label={member.suspectedType} sx={{ height: 22 }} />
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={localizeSuspectedType(member.suspectedType)}
+                    sx={{ height: 22 }}
+                  />
                   <Typography variant="caption" className="sg-mono" color="text.secondary" sx={{ ml: 'auto' }}>
                     Gần tâm: {member.similarityToMedoid.toFixed(2)}
                   </Typography>

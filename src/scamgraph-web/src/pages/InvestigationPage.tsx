@@ -25,7 +25,7 @@ import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type {
   AnalystReportDetail,
@@ -43,11 +43,19 @@ import {
 } from '../components/StatusBadges';
 import { useSession } from '../context/SessionContext';
 
+const VALID_REPORT_FILTERS = new Set(['analyzed', 'pending', 'failed']);
+
 export function InvestigationPage() {
   const { session, switchRole } = useSession();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const [statusFilter, setStatusFilter] = useState<string>('');
+  const initialStatus = searchParams.get('status') ?? '';
+  const initialTab = searchParams.get('tab') === 'evidence' ? 1 : 0;
+
+  const [statusFilter, setStatusFilter] = useState<string>(
+    VALID_REPORT_FILTERS.has(initialStatus) ? initialStatus : ''
+  );
   const [reports, setReports] = useState<ReportListItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
 
@@ -62,7 +70,7 @@ export function InvestigationPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<number>(0);
+  const [activeTab, setActiveTab] = useState<number>(initialTab);
   const [evidenceView, setEvidenceView] = useState<'table' | 'graph'>('table');
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [reviewingId, setReviewingId] = useState<string | null>(null);

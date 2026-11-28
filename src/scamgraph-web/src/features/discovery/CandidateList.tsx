@@ -9,6 +9,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { DiscoveryCandidateListItem } from '../../api/types';
+import { formatCandidateHeading } from './discoveryUtils';
 
 interface CandidateListProps {
   items: DiscoveryCandidateListItem[];
@@ -154,7 +155,7 @@ export function CandidateList({
                     overflow: 'hidden',
                   }}
                 >
-                  {item.summary}
+                  {formatCandidateHeading(item.summary)}
                 </Typography>
 
                 <Stack direction="row" spacing={1.5} alignItems="center">

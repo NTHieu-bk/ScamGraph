@@ -9,6 +9,7 @@ import { ReportIntakePage } from './pages/ReportIntakePage';
 import { InvestigationPage } from './pages/InvestigationPage';
 import { PatternsPage } from './pages/PatternsPage';
 import { DiscoveryPage } from './pages/DiscoveryPage';
+import { DashboardPage } from './pages/DashboardPage';
 
 function HomeRedirect() {
   const { session } = useSession();
@@ -83,12 +84,56 @@ function DiscoveryRouteGuard() {
   return <DiscoveryPage />;
 }
 
+function WorkspaceRouteGuard() {
+  const { session } = useSession();
+  if (session && !(session.features?.dashboardEnabled ?? false)) {
+    return (
+      <Paper sx={{ maxWidth: 640, mx: 'auto', p: 3 }}>
+        <Stack spacing={2}>
+          <Alert severity="info">
+            Tính năng Tổng quan chống gian lận hiện đang tạm tắt theo cấu hình hệ thống.
+          </Alert>
+          <Typography variant="body2" color="text.secondary">
+            Bạn vẫn có thể làm việc tại Không gian điều tra và Kho tri thức Pattern Card.
+          </Typography>
+          <div>
+            <Button component={RouterLink} to="/investigation" variant="contained">
+              Về Không gian điều tra
+            </Button>
+          </div>
+        </Stack>
+      </Paper>
+    );
+  }
+  if (session && session.role !== 'analyst') {
+    return (
+      <Paper sx={{ maxWidth: 640, mx: 'auto', p: 3 }}>
+        <Stack spacing={2}>
+          <Alert severity="warning">
+            Khu vực Tổng quan chống gian lận chỉ dành cho vai trò Chuyên viên phân tích (Analyst).
+          </Alert>
+          <Typography variant="body2" color="text.secondary">
+            Hãy chuyển sang vai trò Chuyên viên ở thanh công cụ phía trên để xem số liệu tổng hợp và hàng đợi công việc.
+          </Typography>
+          <div>
+            <Button component={RouterLink} to="/protect" variant="outlined">
+              Quay lại Kiểm tra trước giao dịch
+            </Button>
+          </div>
+        </Stack>
+      </Paper>
+    );
+  }
+  return <DashboardPage />;
+}
+
 function OperationalRoutes() {
   return (
     <ThemeProvider theme={operateTheme}>
       <CssBaseline />
       <AppLayout>
         <Routes>
+          <Route path="/workspace" element={<WorkspaceRouteGuard />} />
           <Route path="/report" element={<ReportIntakePage />} />
           <Route path="/investigation" element={<InvestigationPage />} />
           <Route path="/discovery" element={<DiscoveryRouteGuard />} />

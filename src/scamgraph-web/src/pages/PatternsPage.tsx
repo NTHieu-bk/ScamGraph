@@ -44,11 +44,20 @@ function linesToArray(val: string): string[] {
     .filter(Boolean);
 }
 
+const VALID_PATTERN_FILTERS = new Set(['active', 'draft', 'draft_only', 'revoked', 'has_draft']);
+
 export function PatternsPage() {
   const { session, switchRole } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [statusFilter, setStatusFilter] = useState<string>('');
+  const rawStatusParam = (searchParams.get('status') ?? '').toLowerCase();
+  const initialPatternStatus = VALID_PATTERN_FILTERS.has(rawStatusParam)
+    ? rawStatusParam === 'has_draft'
+      ? 'draft'
+      : rawStatusParam
+    : '';
+
+  const [statusFilter, setStatusFilter] = useState<string>(initialPatternStatus);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [cards, setCards] = useState<PatternCardListItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);

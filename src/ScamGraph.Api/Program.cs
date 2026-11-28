@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ScamGraph.Api.Contracts;
+using ScamGraph.Api.Features.Dashboard;
 using ScamGraph.Api.Features.Discovery;
 using ScamGraph.Api.Features.Evidence;
 using ScamGraph.Api.Features.Patterns;
@@ -103,6 +104,7 @@ builder.Services.AddScoped<PatternLifecycleService>();
 builder.Services.AddSingleton<ReportClusteringService>();
 builder.Services.AddScoped<EmergingPatternService>();
 builder.Services.AddScoped<DiscoveryReviewService>();
+builder.Services.AddScoped<DashboardQueryService>();
 
 var app = builder.Build();
 
@@ -276,7 +278,11 @@ v1.MapPost("/discovery/candidates/{id:guid}/create-draft", async (Guid id, Creat
         : Results.Ok(res);
 });
 
-// SPA fallback for React Router routes (/report, /investigation, /patterns)
+// Fraud Intelligence Workspace Dashboard (M4, Analyst-only + Features:DashboardEnabled, 0 LLM calls)
+v1.MapGet("/dashboard/overview", async (int? days, DashboardQueryService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetOverviewAsync(days, ct)));
+
+// SPA fallback for React Router routes (/report, /investigation, /patterns, /discovery, /workspace)
 app.MapFallbackToFile("index.html");
 
 app.Run();

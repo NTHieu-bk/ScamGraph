@@ -52,7 +52,7 @@ services:
       Security__RequireSecureCookies: ${Security__RequireSecureCookies:-false}
       Features__ProtectEnabled: ${Features__ProtectEnabled:-true}
       Features__DiscoveryEnabled: ${Features__DiscoveryEnabled:-true}
-      Features__DashboardEnabled: ${Features__DashboardEnabled:-false}
+      Features__DashboardEnabled: ${Features__DashboardEnabled:-true}
       Features__ImageInputEnabled: ${Features__ImageInputEnabled:-false}
 
 volumes:

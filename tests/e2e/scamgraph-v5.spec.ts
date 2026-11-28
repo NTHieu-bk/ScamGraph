@@ -302,6 +302,7 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
 
     // Switch back to Reporter & verify Protect matches unseen commission variant
     await page.getByRole('button', { name: 'Người báo cáo' }).click();
+    await expect(page).toHaveURL(/\/report$/);
     await page.getByRole('link', { name: 'Kiểm tra trước giao dịch' }).click();
     await expect(page).toHaveURL(/\/protect$/);
 
@@ -316,5 +317,61 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
       timeout: 20_000,
     });
     await expect(page.getByRole('heading', { name: 'Thủ đoạn tương tự' })).toBeVisible();
+  });
+
+  test('M4 Fraud Intelligence Workspace: empty /workspace -> populated KPIs/briefing/trend -> queue link filter -> mobile Analyst drawer', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/protect');
+
+    // Switch to Analyst via Demo menu -> open /workspace empty state via sidebar link "Tổng quan"
+    await page.getByRole('button', { name: /Mở menu chế độ Demo/i }).click();
+    await page.getByRole('button', { name: 'Không gian chuyên viên (Demo)' }).click();
+    await expect(page).toHaveURL(/\/investigation$/);
+
+    await page.getByRole('link', { name: 'Tổng quan' }).click();
+    await expect(page).toHaveURL(/\/workspace$/);
+    await expect(page.getByRole('heading', { name: 'Tổng quan chống gian lận' })).toBeVisible();
+    await expect(page.getByText(/Workspace hiện chưa có dữ liệu báo cáo giả lập/)).toBeVisible();
+
+    // Submit & analyze 3 cohesive commission scam reports -> run Discovery scan
+    await page.getByRole('link', { name: 'Tiếp nhận báo cáo' }).click();
+    const msgs = [
+      '[DỮ LIỆU GIẢ LẬP] Tuyển cộng tác viên làm nhiệm vụ chốt đơn ảo nhận hoa hồng 15%, yêu cầu nộp phí kích hoạt vào tài khoản DEMO_WS_E2E_01.',
+      '[DỮ LIỆU GIẢ LẬP] Nhóm làm nhiệm vụ cộng tác viên nhận hoa hồng cao, bắt chuyển khoản phí kích hoạt tới DEMO_WS_E2E_02.',
+      '[DỮ LIỆU GIẢ LẬP] Việc làm nhiệm vụ chốt đơn ảo hưởng hoa hồng theo cấp, phải chuyển khoản phí xác minh qua DEMO_WS_E2E_03 mới rút tiền.',
+    ];
+    for (let i = 0; i < msgs.length; i++) {
+      await page.getByRole('textbox').fill(msgs[i]);
+      await page.getByRole('button', { name: 'Gửi & Phân tích báo cáo' }).click();
+      await expect(page.getByText(`Lịch sử báo cáo trong phiên (${i + 1})`)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: 'Gửi & Phân tích báo cáo' })).toBeVisible({ timeout: 15_000 });
+    }
+
+    await page.getByRole('link', { name: 'Khám phá thủ đoạn mới' }).click();
+    await page.getByRole('button', { name: 'Quét báo cáo' }).click();
+    await expect(page.getByText(/Đề xuất mới: 1/)).toBeVisible({ timeout: 15_000 });
+
+    // Return to /workspace -> verify populated metrics, briefing, chart & table fallback
+    await page.getByRole('link', { name: 'Tổng quan' }).click();
+    await expect(page).toHaveURL(/\/workspace$/);
+    await expect(page.getByText('Có 1 nhóm hành vi mới cần rà soát.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('img', { name: /Biểu đồ xu hướng báo cáo trong 7 ngày/i })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Xem bảng số liệu' }).click();
+    await expect(page.getByRole('table', { name: /Bảng xu hướng báo cáo theo ngày UTC/i })).toBeVisible();
+
+    // Navigate from Task Queue link into filtered Discovery view
+    await page.getByRole('link', { name: /Rà soát nhóm hành vi/i }).click();
+    await expect(page).toHaveURL(/\/discovery\?status=pending_review$/);
+
+    // Mobile 390x844 Analyst Drawer check with zero horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/workspace');
+    await expect(page.getByRole('heading', { name: 'Tổng quan chống gian lận' })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await page.getByRole('button', { name: 'Mở menu điều hướng' }).click();
+    await expect(page.getByRole('link', { name: 'Kho tri thức' })).toBeVisible();
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Grid2 as Grid, Stack } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type {
   DiscoveryCandidateDetail,
@@ -13,12 +13,25 @@ import { CandidateList } from '../features/discovery/CandidateList';
 import { CandidateDetail } from '../features/discovery/CandidateDetail';
 import { ReviewActions } from '../features/discovery/ReviewActions';
 
+const VALID_DISCOVERY_FILTERS: ReadonlySet<string> = new Set([
+  'pending_review',
+  'draft_created',
+  'dismissed',
+  'stale',
+]);
+
 export function DiscoveryPage() {
   const { session, sessionVersion } = useSession();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialStatusParam = searchParams.get('status') ?? '';
+  const initialStatus: DiscoveryFilterStatus = VALID_DISCOVERY_FILTERS.has(initialStatusParam)
+    ? (initialStatusParam as DiscoveryFilterStatus)
+    : '';
 
   const [lookbackDays, setLookbackDays] = useState(7);
-  const [statusFilter, setStatusFilter] = useState<DiscoveryFilterStatus>('');
+  const [statusFilter, setStatusFilter] = useState<DiscoveryFilterStatus>(initialStatus);
   const [items, setItems] = useState<DiscoveryCandidateListItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loadingList, setLoadingList] = useState(false);
@@ -162,7 +175,14 @@ export function DiscoveryPage() {
         lookbackDays={lookbackDays}
         onLookbackChange={setLookbackDays}
         statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
+        onStatusFilterChange={(next) => {
+          setStatusFilter(next);
+          if (next) {
+            setSearchParams({ status: next });
+          } else {
+            setSearchParams({});
+          }
+        }}
         scanning={scanning}
         onScan={() => void handleScan()}
         lastScan={lastScan}

@@ -82,3 +82,14 @@ Thực thi script tái lập qua trình duyệt Edge thật kết nối API Dock
 - **Phạm vi đơn bản sao (Single-replica concurrency guard):** Khóa `AcquireDiscoveryScanSlotAndCheckRateLimit` và `AcquireDiscoveryDraftSingleFlight` dùng trạng thái bộ nhớ trong process (`QuotaAndConcurrencyGuard`), giả định API staging chạy **1 replica** kết hợp với unique index & `FOR UPDATE` ở tầng PostgreSQL.
 - **Nhạy cảm với kích thước mẫu và diễn đạt trên tập nhỏ:** Ngưỡng `IntraClusterThreshold = 0.78` yêu cầu các báo cáo chia sẻ cấu trúc hành vi đủ gần trong không gian `gemini-embedding-001`; các biến thể quá rời rạc hoặc ít hơn 3 báo cáo độc lập sẽ không tạo candidate.
 - **Không tự động kích hoạt RAG:** Mọi bản nháp tạo từ Discovery đều ở trạng thái `draft_only` cho đến khi chuyên viên đối chiếu trích dẫn và bấm phê duyệt thủ công tại `/patterns`.
+
+---
+
+## 6. Đóng gói Tăng cường Đồng thời M3.1 (`6830ad9`)
+
+Theo yêu cầu hoàn thiện trước khi bước vào M4, nhánh `upgrade/scamgraph-v5` đã hoàn tất commit riêng **`6830ad9`** (`fix(discovery): harden workspace locking, replay status, and snapshot revalidation`):
+
+- **Giao thức khóa thống nhất (`WorkspaceLockHelper`):** Khóa hàng PostgreSQL theo thứ tự cố định **`workspaces -> discovery_candidates -> pattern_cards -> reports`** xuyên suốt `PatternLifecycleService`, `DiscoveryReviewService`, `ReportAnalysisWorkflowService` và `EmergingPatternService` nhằm loại trừ nguy cơ deadlock/race giữa phân tích, reset workspace, duyệt/từ chối thẻ và tạo draft từ Discovery.
+- **Bảo vệ Reset giữa lúc gọi AI tạo draft & tái kiểm chứng vector thành viên:** Sau bước `PrepareDraftInternalAsync` ngoài DB lock, service khóa workspace và kiểm tra `CurrentGeneration`; hàm `ScanAsync` tải lại `IsLatestForReport` (kèm `AnalysisId`, `Model`, `Dimension`, `DescriptorVersion`) trước khi insert candidate để tránh ghi snapshot cũ khi thành viên vừa được tái phân tích.
+- **Trạng thái replay chính xác trên `create-draft`:** Khi gọi lặp lại `POST /api/v1/discovery/candidates/{id}/create-draft`, trường `PatternStatus` truy vấn trạng thái thực tế hiện tại của `PatternCard` (`draft_only`, `active`, `revoked`) thay vì ghi cứng `draft_only`.
+- **Kiểm chứng trên PostgreSQL 17 thật + Script tái lập:** Test `M3_1_Postgres_SharedLocks_ResetDuringDraft_MemberReanalysis_ReplayStatus_And_ActiveKbCoverage` (`17/17` integration pass, `0` skipped tại thời điểm commit M3.1) và script [`scripts/reproduce-m3-discovery-demo.mjs`](../scripts/reproduce-m3-discovery-demo.mjs).

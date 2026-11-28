@@ -336,13 +336,13 @@ public sealed class ScamGraphAcceptanceIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task T22_SessionFeatureFlags_And_ReporterProjection_Privacy()
     {
-        // Default configuration exposes ProtectEnabled = true and DiscoveryEnabled = true (M3), while M4-M5 flags stay false
+        // Default configuration exposes ProtectEnabled = true, DiscoveryEnabled = true (M3), DashboardEnabled = true (M4), while ImageInputEnabled stays false
         using var defaultClient = new StatefulTestClient(_factory);
         var defaultSession = await defaultClient.CreateWorkspaceAsync();
         Assert.NotNull(defaultSession.Features);
         Assert.True(defaultSession.Features!.ProtectEnabled);
         Assert.True(defaultSession.Features.DiscoveryEnabled);
-        Assert.False(defaultSession.Features.DashboardEnabled);
+        Assert.True(defaultSession.Features.DashboardEnabled);
         Assert.False(defaultSession.Features.ImageInputEnabled);
 
         // Reporter projection must strictly hide analyst internals (extraction, entities, similarity, patternId, versionId)

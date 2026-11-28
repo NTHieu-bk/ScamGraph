@@ -1,95 +1,120 @@
-# ScamGraph V5 — Kế hoạch Chuẩn bị Staging HTTPS (`M1.5`: `V5_STAGING_HOSTING_PLAN.md`)
+# ScamGraph V5 — Kế hoạch & Đề xuất Hosting Staging HTTPS (`M1.5`: `V5_STAGING_HOSTING_PLAN.md`)
 
-Ngày lập: `2026-11-28`  
-Trạng thái Gate **`G1`**: **`BLOCKED`** *(Chờ chủ dự án phê duyệt phương án hosting công khai HTTPS & hoàn tất External E2E)*  
-Phạm vi tài liệu: Tài liệu chuẩn bị kỹ thuật **không kích hoạt cloud billing**, không tạo tài khoản bên thứ ba và không triển khai lên môi trường công khai trước khi có phê duyệt.
+Ngày cập nhật: `2026-11-28`  
+Trạng thái Gate **`G1`**: **`BLOCKED`** *(Chờ chủ dự án phê duyệt phương án hosting công khai HTTPS, cấp secret staging & hoàn tất External E2E)*  
+Phạm vi tài liệu: Đề xuất triển khai thực tế với **mục tiêu chi phí AI & hạ tầng `\$0`** cho cuộc thi/chấm điểm; tài liệu này **không tự kích hoạt cloud billing**, không tạo tài khoản bên thứ ba và không sửa bất kỳ tham số AI/NGUỠNG V4 đã khóa.
 
 ---
 
-## 1. Kiến trúc Triển khai Tối thiểu cho Staging (`Docker + PostgreSQL 17 + pgvector`)
-
-Để vượt qua Gate **`G1` (`R4`: Public HTTPS & External E2E)** mà không làm thay đổi kiến trúc V4/V5 hiện tại:
+## 1. Kiến trúc Triển khai Bắt buộc cho Staging (1 Replica API + PostgreSQL 17 `pgvector`)
 
 ```text
 Internet Client (HTTPS :443)
         │
-        ▼  TLS Termination + Reverse Proxy (PaaS Edge hoặc Caddy/Nginx)
-┌────────────────────────────────────────────────────────┐
-│ scamgraph-api (ASP.NET Core 10 + SPA wwwroot, :8080)   │
-│  - AI__Mode=live (Gemini Free Tier / OpenAI)           │
-│  - Security__RequireSecureCookies=true                 │
-│  - Features__ProtectEnabled=true (M2),                 │
-│    Features__DiscoveryEnabled=true (M3)                │
-└───────────────────────────┬────────────────────────────┘
-                            │ Private Network / SSL Postgres
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│ PostgreSQL 17 + pgvector >= 0.8 (pgvector/pgvector:17) │
-│  - Migration tự động (Initial + AddDiscoveryCandidates)│
-│  - KHÔNG expose cổng 5432 ra public Internet           │
-└────────────────────────────────────────────────────────┘
+        ▼  TLS Termination + Reverse Proxy (PaaS Edge / Fly Proxy / Caddy)
+┌─────────────────────────────────────────────────────────────────────────┐
+│ scamgraph-api (1 REPLICA BẮT BUỘC — ASP.NET Core 10 + SPA wwwroot :8080) │
+│  - AI__Mode=live (Google Gemini Free Tier: gemini-3.5-flash-lite        │
+│    + gemini-embedding-001 @ 1536 dims)                                  │
+│  - Security__RequireSecureCookies=true                                  │
+│  - Features__ProtectEnabled=true, DiscoveryEnabled=true,                │
+│    DashboardEnabled=true, ImageInputEnabled=false                       │
+└──────────────────────────────┬──────────────────────────────────────────┘
+                               │ Private Network / TLS (Ssl Mode=Require)
+                               ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ PostgreSQL 17 + pgvector >= 0.8                                         │
+│  - Tự động áp dụng migration V4 + V5 (AddDiscoveryCandidates)           │
+│  - Locking phối hợp: in-memory single-flight + PG FOR UPDATE            │
+│  - KHÔNG mở cổng 5432 ra public Internet                                │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
+> [!IMPORTANT]
+> **Ràng buộc 1 Replica (`1` instance duy nhất):** `QuotaAndConcurrencyGuard` (slot phân tích đồng thời `Demo__MaxConcurrentInferences`, single-flight Discovery scan và single-flight tạo bản nháp) giữ khóa trên bộ nhớ tiến trình kết hợp với khóa hàng `FOR UPDATE` ở PostgreSQL (`WorkspaceLockHelper`). Khi triển khai staging công khai, **chỉ chạy đúng 1 replica/machine** cho `scamgraph-api` (ví dụ `fly deploy --ha=false`, Render `1` instance).
+
 ---
 
-## 2. So sánh các Phương án Hosting Phù hợp
+## 2. So sánh Phương án Hosting Công khai 2026 (Đối chiếu Giới hạn Thực tế)
 
-| Tiêu chí | Phương án A: **Railway / Render** (Managed Docker + Postgres `pgvector`) | Phương án B: **Fly.io** (Docker MicroVM + Managed/Volume PG `pgvector`) | Phương án C: **VPS Linux riêng + Docker Compose + Caddy** |
+| Phương án | Chi phí & Thẻ tín dụng | PostgreSQL 17 + `pgvector` | TLS / HTTPS tự động | Hành vi Ngủ / Cold Start & Rủi ro | Đánh giá cho ScamGraph V5 |
+|---|---|---|---|---|---|
+| **A. Render Free Web + Neon Serverless Postgres Free** *(Đề xuất `\$0` không thẻ)* | **Web:** `\$0` (không cần thẻ)<br>**DB:** `\$0` (không cần thẻ) | **Neon Free:** PG 17 + **`pgvector` tích hợp**, `1 GB` lưu trữ, `100 CU-hours/tháng`, **KHÔNG tự xóa sau 30 ngày** | `https://*.onrender.com` tự động qua edge proxy | Render Free ngủ sau `15 phút` idle (cold-start `~30–50 giây`); Neon scale-to-zero sau `5 phút` và wake `<1 giây` | **Khuyến nghị số 1 nếu yêu cầu `\$0` tuyệt đối & không dùng thẻ.** Chạy warm-up `scripts/staging-live-smoke.mjs` trước giờ chấm điểm để đánh thức container |
+| **B. Fly.io (`sin`, `--ha=false`) + Neon Free Postgres** *(Đề xuất Always-On)* | ~`\$0–\$5/tháng` *(cần thẻ xác minh; gói Shared 1x 512MB thường vừa trong credit miễn phí nếu chỉ chạy 1 machine)* | Dùng **Neon Free PG 17 `pgvector`** qua `Ssl Mode=Require` để tránh tự vận hành PG volume | `https://*.fly.dev` + Let's Encrypt tự động | **Không ngủ (`always-on`)**, độ trễ thấp tại Singapore (`sin`); lưu ý **bắt buộc truyền `--ha=false`** vì mặc định Fly tạo 2 machine | **Khuyến nghị số 2 nếu ban tổ chức tự truy cập bất kỳ lúc nào không báo trước** |
+| **C. VPS Linux sẵn có + Docker Compose + Caddy** | `\$0` nếu có sẵn VPS/domain (~`\$4–6/tháng` nếu thuê) | Chạy nguyên `pgvector/pgvector:pg17` trong `docker-compose.yml` | **Caddy** tự cấp Let's Encrypt (`reverse_proxy 127.0.0.1:8088`) | Không ngủ, chủ động 100%; cần mở UFW chỉ cổng `80/443`, khóa `5432` localhost | Tối ưu nếu chủ dự án đã có VPS & domain riêng |
+| **Không chọn:** Render Free Postgres / Supabase Free làm DB chính | `\$0` | Có `pgvector` | Có TLS | **Render Free PG bị xóa vĩnh viễn sau `30 ngày`**; **Supabase Free tự tạm dừng sau `7 ngày` không có traffic** | Dễ mất DB hoặc gián đoạn ngay sát ngày trình bày |
+
+### Đề xuất Chốt cho Chủ dự án (`M1.5`)
+- **Lựa chọn mặc định `\$0` không phát sinh thanh toán:** **Render Free Web Service (Docker) + Neon Serverless Postgres Free Tier (`PostgreSQL 17` + `pgvector`)**, dùng ngay [`Dockerfile`](../Dockerfile) đã tích hợp build SPA + .NET 10 API.
+- **Lựa chọn Always-On nếu có thẻ xác minh hợp lệ:** **Fly.io region `sin` (`--ha=false`, 1 Machine 512 MB) + Neon Free Postgres**, giữ nguyên cùng cấu hình biến môi trường bên dưới.
+
+---
+
+## 3. Hạch toán Quota Vật lý Gemini Free Tier (Chi phí AI `\$0.00`)
+
+Cấu hình model khóa cố định (`AI__ChatModel=gemini-3.5-flash-lite`, `AI__EmbeddingModel=gemini-embedding-001`, `AI__EmbeddingDimension=1536`):
+
+| Thao tác API / Trang | Chat Calls | Embedding Calls | Tổng Request Vật lý tới Gemini | Ghi nhận `global_quota_counters` |
+|---|---|---|---|---|
+| `GET /api/v1/dashboard/overview` (`/workspace`) | `0` | `0` | **`0`** | `0` |
+| `POST /api/v1/discovery/scan` (`/discovery`) | `0` | `0` | **`0`** | `0` |
+| Danh sách / Chi tiết báo cáo, điều tra, card (`GET`) | `0` | `0` | **`0`** | `0` |
+| `POST /api/v1/reports/{id}/analyze` (`/protect`, `/report`) | `2` | `1` | **`3` calls** | `1` đơn vị logic |
+| `POST .../discovery/candidates/{id}/create-draft` hoặc `POST /api/v1/patterns/drafts` | `1` | `0` | **`1` call** | `1` đơn vị logic |
+| `POST /api/v1/patterns/{id}/versions/{vid}/approve` | `0` | `1` | **`1` call** | `1` đơn vị logic |
+
+- Với giới hạn khuyến nghị trên public staging **`Demo__GlobalDailyRequestLimit=150`**, kịch bản xấu nhất toàn bộ lượt phân tích trong ngày chỉ chạm tối đa **`150 × (2 Chat + 1 Embed) = 300 Chat + 150 Embed = 450 requests vật lý/ngày`**, nằm hoàn toàn trong hạn mức Free Tier (`\$0.00`) và chống cạn kiệt quota khi link công khai.
+
+---
+
+## 4. Bộ Biến Môi trường `Production` Bắt buộc cho Staging
+
+Tuyệt đối **không đưa giá trị thật vào Git**; chỉ nạp qua Secret Manager / Env của Render, Fly.io hoặc host VPS:
+
+```env
+ASPNETCORE_ENVIRONMENT=Production
+ASPNETCORE_HTTP_PORTS=8080
+
+# 1. Database PostgreSQL 17 + pgvector (Neon / Cloud SSL)
+Database__Provider=Postgres
+ConnectionStrings__DefaultConnection=Host=<NEON_HOST>;Port=5432;Database=scamgraph;Username=<USER>;Password=<STRONG_PASSWORD>;Ssl Mode=Require
+
+# 2. Gemini Free Tier (OpenAI-compatible endpoint — giữ cố định M1.4)
+AI__Provider=OpenAI
+AI__BaseUrl=https://generativelanguage.googleapis.com/v1beta/openai/
+AI__ApiKey=<STAGING_GEMINI_API_KEY>
+AI__ChatModel=gemini-3.5-flash-lite
+AI__EmbeddingModel=gemini-embedding-001
+AI__EmbeddingDimension=1536
+AI__Mode=live
+
+# 3. Bảo mật Cookie, Session & Entity HMAC (BẮT BUỘC sinh mới khác local)
+Security__EntityHmacSecret=<RANDOM_>=32_BYTES_BASE64_OR_HEX>
+Security__RequireSecureCookies=true
+
+# 4. Feature Flags V5 (M2 Protect + M3 Discovery + M4 Workspace; M5 tắt)
+Features__ProtectEnabled=true
+Features__DiscoveryEnabled=true
+Features__DashboardEnabled=true
+Features__ImageInputEnabled=false
+
+# 5. Chống lạm dụng & Bảo vệ Gemini Free Tier trên Public Demo
+Demo__GlobalDailyRequestLimit=150
+Demo__MaxConcurrentInferences=2
+Demo__WorkspaceCreatesPerHourPerIp=20
+Demo__MaxReportsPerDay=30
+Demo__MaxAnalysesPer10Minutes=10
+```
+
+> [!NOTE]
+> **Xác minh Forwarded Headers:** Trên Render/Fly.io/Caddy đứng sau TLS proxy, đảm bảo proxy chuyển tiếp header `X-Forwarded-Proto: https` để cookie `sg_session` (`HttpOnly; Secure; SameSite=Lax`) và `sg_csrf` (`Secure; SameSite=Lax`) được phát hành đúng thuộc tính `Secure`.
+
+---
+
+## 5. Phân biệt Health Readiness (`0` Token) và External E2E (`G1`)
+
+| Hạng mục | Cách kiểm chứng | Chi phí Gemini | Mục đích |
 |---|---|---|---|
-| **TLS / Public HTTPS tự động** | Có sẵn (`*.up.railway.app` / `*.onrender.com`) | Có sẵn (`*.fly.dev` + Let's Encrypt tự động) | Có sẵn qua **Caddy** (`reverse_proxy 127.0.0.1:8088`, tự cấp chứng chỉ Let's Encrypt khi có domain/sub-domain) |
-| **PostgreSQL 17 + `pgvector`** | Hỗ trợ image `pgvector/pgvector:pg17` trên Railway; Render có `pgvector` extension (cần kiểm tra PG version 16/17) | Hỗ trợ chạy container `pgvector/pgvector:pg17` hoặc Fly Postgres `pgvector` | Chủ động 100% dùng nguyên `docker-compose.yml` + `pgvector/pgvector:pg17` hiện có |
-| **Chi phí ước tính cho Contest** | Có gói trial/hobby thấp (~`$5/tháng`); free tier Render sleep khi idle (`cold start` 30–60s) | Có ngưỡng miễn phí/trả theo giờ rất nhỏ nhưng thường yêu cầu thẻ xác minh | ~`$4–6/tháng` nếu thuê VPS nhỏ (hoặc `$0` nếu đã có máy chủ/domain sẵn) |
-| **Rủi ro kỹ thuật chính** | Render free tier sleep có thể làm timeout request đầu; cần giữ DB không công khai | Cấu hình volume backup & private networking `6pn` cẩn thận | Cần bảo trì firewall (`UFW`: chỉ mở `80/443`, khóa `5432`) và tên miền A-record trỏ về VPS |
-| **Khuyến nghị** | **Nhanh nhất để demo HTTPS** nếu có credit hobby nhỏ | Phù hợp nếu cần VM liên tục không sleep | **Tối ưu nhất nếu chủ dự án đã có sẵn VPS + domain** |
-
----
-
-## 3. Checklist Biến Môi trường & Bảo mật Bắt buộc Trước khi Deploy Staging
-
-Tuyệt đối **không dùng giá trị mặc định local**, **không đưa secret vào Git** và chỉ cấu hình qua Secret Manager / Env của nền tảng hosting:
-
-1. **Database (`Postgres` bắt buộc, không fallback SQLite):**
-   - `Database__Provider=Postgres`
-   - `ConnectionStrings__DefaultConnection=Host=...;Port=5432;Database=scamgraph;Username=...;Password=<STRONG_UNIQUE_PASSWORD>;Ssl Mode=Require` (nếu qua mạng riêng cloud yêu cầu TLS).
-   - Xác minh không mở port `5432` ra `0.0.0.0` công khai.
-2. **AI Live Provider (`Gemini Free Tier` khóa cố định cho M1.4–M2):**
-   - `AI__Provider=OpenAI`
-   - `AI__BaseUrl=https://generativelanguage.googleapis.com/v1beta/openai/`
-   - `AI__ApiKey=<GEMINI_API_KEY>` *(giữ mật tuyệt đối trong secret store)*
-   - `AI__ChatModel=gemini-3.5-flash-lite`
-   - `AI__EmbeddingModel=gemini-embedding-001`
-   - `AI__EmbeddingDimension=1536`
-   - `AI__Mode=live`
-3. **Bảo mật Cookie, Session & Entity HMAC:**
-   - `ASPNETCORE_ENVIRONMENT=Production`
-   - `Security__EntityHmacSecret=<RANDOM_>=32_BYTES_BASE64_OR_HEX>` *(sinh mới riêng cho staging, khác hoàn toàn local)*
-   - `Security__RequireSecureCookies=true` *(bắt buộc cho cookie `sg_session`/`sg_csrf` qua HTTPS)*
-   - Xác nhận header `X-Forwarded-Proto=https` được reverse proxy truyền đúng nếu app chạy sau TLS terminator (`ForwardHeaders` / `UseForwardedHeaders`).
-4. **Giới hạn chi phí & chống lạm dụng Demo công khai:**
-   - `Demo__GlobalDailyRequestLimit` (ví dụ `200–500` để bảo vệ Gemini Free Tier RPD khi mở demo)
-   - `Demo__MaxConcurrentInferences=2`
-   - `Demo__WorkspaceCreatesPerHourPerIp=20`
-   - `Demo__MaxReportsPerDay=30`, `Demo__MaxAnalysesPer10Minutes=10`
-5. **Feature Flags & Tham số V5 (`M2` + `M3`):**
-   - `Features__ProtectEnabled=true`
-   - `Features__DiscoveryEnabled=true`
-   - `Features__DashboardEnabled=false`
-   - `Features__ImageInputEnabled=false`
-   - Tham số M3 Discovery mặc định (có thể tinh chỉnh qua env): `Discovery__DefaultLookbackDays=7`, `Discovery__MaxReports=200`, `Discovery__MinClusterSize=3`, `Discovery__MaxClusterSize=10`, `Discovery__IntraClusterThreshold=0.78`, `Discovery__PatternCoverageThreshold=0.65`, `Discovery__MaxScansPer10Minutes=3`.
-   - **Ghi chú vận hành M3 cho Staging:**
-     - Khởi động API sẽ tự áp dụng migration `20261128130642_AddDiscoveryCandidates` lên PostgreSQL staging (chỉ thêm bảng mới, không sửa dữ liệu V4).
-     - Khóa đồng thời scan/tạo bản nháp (`QuotaAndConcurrencyGuard`) chạy in-memory → triển khai staging chạy **1 replica** cho container `scamgraph-api` (đồng bộ với lớp khóa `FOR UPDATE` ở PostgreSQL).
-     - `POST /api/v1/discovery/scan` tiêu tốn **0 lượt gọi LLM/Embedding**; `create-draft` gọi **1 lượt chat** sinh bản nháp và `approve` gọi **1 lượt embedding** tính vào quota ngày (`Demo__GlobalDailyRequestLimit`).
-
----
-
-## 4. Quy trình Kiểm thử Ngoại tuyến/Ngoại biên (`External E2E`) Sau khi Lên Staging HTTPS
-
-Chỉ sau khi 6 bước dưới đây chạy từ **máy bên ngoài (public Internet)** đạt `PASS` với URL HTTPS thật thì mới được phép chuyển Gate **`G1`** từ `BLOCKED` sang `PASS`:
-
-1. `GET https://<staging-domain>/api/v1/health/live` → `HTTP 200` (kiểm tra chứng chỉ TLS hợp lệ, không cảnh báo self-signed).
-2. `GET https://<staging-domain>/api/v1/health/ready` → `HTTP 200` (`{"status":"ready"}`, xác nhận DB + `pgvector` + AI key + HMAC secret sẵn sàng).
-3. Kiểm tra header `Set-Cookie` từ `POST /api/v1/demo/workspaces`: `sg_session` phải có `HttpOnly; Secure; SameSite=Lax`, `sg_csrf` có `Secure`.
-4. Chạy Playwright E2E với `E2E_BASE_URL=https://<staging-domain>` (`scamgraph-v4.spec.ts` + `scamgraph-v5.spec.ts`) từ máy ngoài LAN/localhost.
-5. Kiểm tra log container xác nhận không có stack trace nội bộ, không rò rỉ `AI__ApiKey`, và `global_quota_counters` ghi nhận đúng trên PostgreSQL staging.
-6. Dọn dữ liệu kiểm thử tạm nếu cần bằng nút `Đặt lại` hoặc tạo workspace mới sạch cho vòng chấm điểm/demo.
+| **Startup / Readiness** | `GET https://<staging-domain>/api/v1/health/live` & `GET https://<staging-domain>/api/v1/health/ready` | **`0` tokens / `0` calls** | Xác minh container sống, kết nối Neon PostgreSQL + `pgvector`, migration thành công, `AI__ApiKey` & `Security__EntityHmacSecret` hợp lệ |
+| **External Staging Smoke** | `E2E_BASE_URL=https://<staging-domain> node scripts/staging-live-smoke.mjs` *(thêm `RUN_LIVE_ANALYZE=true` cho 1 lượt Protect live thật)* | `0` calls mặc định; tối đa `3` calls khi `RUN_LIVE_ANALYZE=true` | Kiểm tra từ **máy bên ngoài Internet**: TLS hợp lệ, cookie `sg_session`/`sg_csrf` có cờ `Secure` + `HttpOnly`, `/api/v1/dashboard/overview` & `/api/v1/discovery/candidates` trả `200`, không rò rỉ dữ liệu |
+| **Full External E2E (`G1`)** | `E2E_BASE_URL=https://<staging-domain> npm --prefix src/scamgraph-web run test:e2e` | `<= 15` lượt demo (nếu chạy luồng live) hoặc test chuẩn | Xác minh end-to-end toàn bộ V4 (`/report`, `/investigation`, `/patterns`) + V5 (`/protect`, `/discovery`, `/workspace`) qua public HTTPS trước khi chuyển **`G1 = PASS`** |

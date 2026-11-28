@@ -2,6 +2,7 @@ import type {
   AnalystReportDetail,
   ApiProblem,
   CreateDraftFromCandidateResponse,
+  DashboardOverviewResponse,
   DiscoveryCandidateDetail,
   DiscoveryCandidateListItem,
   DiscoveryScanResponse,
@@ -312,6 +313,15 @@ export const apiClient = {
     return request<CreateDraftFromCandidateResponse>(`/discovery/candidates/${candidateId}/create-draft`, {
       method: 'POST',
       body: JSON.stringify({ revisionToken, reviewConfirmed, reason }),
+    });
+  },
+
+  async getDashboardOverview(
+    days = 7,
+    signal?: AbortSignal
+  ): Promise<DashboardOverviewResponse> {
+    return request<DashboardOverviewResponse>(`/dashboard/overview?days=${days}`, {
+      signal,
     });
   },
 };

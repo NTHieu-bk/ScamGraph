@@ -404,3 +404,55 @@ export interface CreateDraftFromCandidateResponse {
   versionId: string;
   patternStatus: string;
 }
+
+export interface DashboardPeriodMetrics {
+  totalReports: number;
+  analyzedReports: number;
+  suspiciousReports: number;
+  insufficientInformationReports: number;
+  noClearIndicatorsReports: number;
+  unknownAssessmentReports: number;
+  pendingReports: number;
+  analyzingReports: number;
+  failedReports: number;
+}
+
+export interface DashboardKnowledgeMetrics {
+  activeCards: number;
+  draftVersions: number;
+}
+
+export interface DashboardOperationalQueues {
+  pendingReports: number;
+  failedReports: number;
+  evidenceCandidates: number;
+  draftVersions: number;
+  discoveryPending: number;
+  discoveryStaleExcluded: number;
+}
+
+export interface DashboardTrendPoint {
+  date: string;
+  totalReports: number;
+  suspiciousReports: number;
+  isPartialDay: boolean;
+}
+
+export interface DashboardBriefingItem {
+  kind: string;
+  count: number;
+  route: string;
+  message: string;
+}
+
+export interface DashboardOverviewResponse {
+  asOf: string;
+  windowDays: number;
+  period: DashboardPeriodMetrics;
+  knowledge: DashboardKnowledgeMetrics;
+  queues: DashboardOperationalQueues;
+  trend: DashboardTrendPoint[];
+  trendNote: string;
+  briefing: DashboardBriefingItem[];
+  discoveryEnabled: boolean;
+}
