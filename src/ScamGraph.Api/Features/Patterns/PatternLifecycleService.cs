@@ -27,6 +27,9 @@ public sealed class PatternLifecycleService(
 
     private readonly AiOptions _aiOpts = aiOptions.Value;
 
+    // Internal test hook strictly for deterministic real PostgreSQL concurrency verification
+    internal Func<Task>? BeforeApproveTransactionForTesting { get; set; }
+
     public async Task<PatternCardDetailResponse> CreateDraftAsync(CreatePatternDraftRequest request, CancellationToken ct)
     {
         sessionContext.EnsureAnalyst();
@@ -42,13 +45,7 @@ public sealed class PatternLifecycleService(
         var prepared = await PrepareDraftInternalAsync(workspaceId, sourceIds, ct);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
-        if (isPg)
-        {
-            await db.Workspaces
-                .FromSqlInterpolated($"SELECT * FROM workspaces WHERE \"Id\" = {workspaceId} FOR UPDATE")
-                .FirstOrDefaultAsync(ct);
-        }
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, initialGeneration, ct);
 
         var persisted = await PersistPreparedDraftInTransactionAsync(workspaceId, initialGeneration, prepared, ct);
         await db.SaveChangesAsync(ct);
@@ -79,7 +76,7 @@ public sealed class PatternLifecycleService(
         PreparedPatternDraft prepared,
         CancellationToken ct)
     {
-        await EnsureWorkspaceGenerationUnchangedAsync(workspaceId, expectedGeneration, ct);
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, expectedGeneration, ct);
 
         var stillValidSources = await LoadVerifiedSourceInputsAsync(workspaceId, prepared.SourceIds, ct);
         foreach (var src in stillValidSources)
@@ -326,10 +323,28 @@ public sealed class PatternLifecycleService(
     {
         sessionContext.EnsureAnalyst();
         var workspaceId = sessionContext.WorkspaceId;
+        var initialGeneration = sessionContext.WorkspaceGeneration;
 
-        var card = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        var sourceIds = (request.Content.SourceRefs ?? []).Select(s => s.ReportId).Distinct().ToList();
+        if (sourceIds.Count == 0)
+        {
+            throw new ApiProblemException(422, "SOURCE_REFS_REQUIRED", "Thiếu báo cáo nguồn", "Pattern Card bắt buộc tham chiếu ít nhất 1 báo cáo nguồn hợp lệ.");
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, initialGeneration, ct);
+        var isPg = WorkspaceLockHelper.IsPostgres(db);
+
+        var card = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (card is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         var version = await db.PatternVersions
             .FirstOrDefaultAsync(v => v.WorkspaceId == workspaceId && v.PatternId == patternId && v.Id == versionId, ct)
@@ -341,12 +356,6 @@ public sealed class PatternLifecycleService(
         }
 
         EnsureRevisionTokenMatch(version.RevisionToken, request.RevisionToken);
-
-        var sourceIds = (request.Content.SourceRefs ?? []).Select(s => s.ReportId).Distinct().ToList();
-        if (sourceIds.Count == 0)
-        {
-            throw new ApiProblemException(422, "SOURCE_REFS_REQUIRED", "Thiếu báo cáo nguồn", "Pattern Card bắt buộc tham chiếu ít nhất 1 báo cáo nguồn hợp lệ.");
-        }
 
         var verifiedSources = await LoadVerifiedSourceInputsAsync(workspaceId, sourceIds, ct);
         var sanitized = ValidateAndNormalizePatternContent(request.Content, verifiedSources);
@@ -392,6 +401,7 @@ public sealed class PatternLifecycleService(
         });
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return await GetPatternDetailAsync(patternId, ct);
     }
 
@@ -443,14 +453,19 @@ public sealed class PatternLifecycleService(
         var descriptor = DescriptorBuilder.BuildPatternDescriptor(validatedContent);
         var embedding = await embeddingService.EmbedAsync(descriptor, ct);
 
+        if (BeforeApproveTransactionForTesting is not null)
+        {
+            await BeforeApproveTransactionForTesting();
+        }
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await EnsureWorkspaceGenerationUnchangedAsync(workspaceId, initialGeneration, ct);
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, initialGeneration, ct);
 
         // Re-verify source reports still valid in workspace before committing approval
         var recheckedSources = await LoadVerifiedSourceInputsAsync(workspaceId, sourceIds, ct);
         validatedContent = ValidateAndNormalizePatternContent(validatedContent, recheckedSources);
 
-        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var isPg = WorkspaceLockHelper.IsPostgres(db);
         var card = isPg
             ? await db.PatternCards
                 .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
@@ -554,6 +569,7 @@ public sealed class PatternLifecycleService(
     {
         sessionContext.EnsureAnalyst();
         var workspaceId = sessionContext.WorkspaceId;
+        var initialGeneration = sessionContext.WorkspaceGeneration;
 
         var rawReason = request.Reason?.Trim() ?? string.Empty;
         if (rawReason.Length < 5 || rawReason.Length > 1000)
@@ -563,7 +579,8 @@ public sealed class PatternLifecycleService(
         var reason = redactionService.SanitizeAuditReason(rawReason);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, initialGeneration, ct);
+        var isPg = WorkspaceLockHelper.IsPostgres(db);
         var card = isPg
             ? await db.PatternCards
                 .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
@@ -672,11 +689,19 @@ public sealed class PatternLifecycleService(
         var sanitized = ValidateAndNormalizePatternContent(draftAi.ProposedContent, verifiedSources);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await EnsureWorkspaceGenerationUnchangedAsync(workspaceId, initialGeneration, ct);
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, initialGeneration, ct);
 
-        var trackedCard = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        var isPg = WorkspaceLockHelper.IsPostgres(db);
+        var trackedCard = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (trackedCard is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         if (initialActiveVersionId.HasValue && trackedCard.ActiveVersionId != initialActiveVersionId)
         {
@@ -755,6 +780,7 @@ public sealed class PatternLifecycleService(
     {
         sessionContext.EnsureAnalyst();
         var workspaceId = sessionContext.WorkspaceId;
+        var initialGeneration = sessionContext.WorkspaceGeneration;
 
         var rawReason = request.Reason?.Trim() ?? string.Empty;
         if (rawReason.Length < 5 || rawReason.Length > 1000)
@@ -764,7 +790,8 @@ public sealed class PatternLifecycleService(
         var reason = redactionService.SanitizeAuditReason(rawReason);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(db, workspaceId, initialGeneration, ct);
+        var isPg = WorkspaceLockHelper.IsPostgres(db);
         var card = isPg
             ? await db.PatternCards
                 .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
@@ -811,19 +838,6 @@ public sealed class PatternLifecycleService(
         await tx.CommitAsync(ct);
 
         return await GetPatternDetailAsync(patternId, ct);
-    }
-
-    private async Task EnsureWorkspaceGenerationUnchangedAsync(Guid workspaceId, int expectedGeneration, CancellationToken ct)
-    {
-        var ws = await db.Workspaces.AsNoTracking().FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
-        if (ws is null || ws.Status != DomainStates.Workspace.Active || ws.Generation != expectedGeneration)
-        {
-            throw new ApiProblemException(
-                StatusCodes.Status409Conflict,
-                "WORKSPACE_GENERATION_CHANGED",
-                "Workspace đã được đặt lại trong khi đang xử lý",
-                "Thao tác từ thế hệ workspace cũ bị hủy để bảo toàn tính cô lập dữ liệu.");
-        }
     }
 
     private async Task<List<DraftSourceReportInput>> LoadVerifiedSourceInputsAsync(

@@ -508,6 +508,321 @@ public sealed class DiscoveryIntegrationTests : IAsyncLifetime
         }
     }
 
+    [PostgresFact]
+    public async Task M3_1_Postgres_SharedLocks_ResetDuringDraft_MemberReanalysis_ReplayStatus_And_ActiveKbCoverage()
+    {
+        var baseConn = RequirePostgresConnection();
+        var (dbName, testConn) = await CreateDisposableDatabaseAsync(baseConn, "scamgraph_m31pg");
+
+        try
+        {
+            await using var factory = CreatePgAppFactory(testConn, maxScansPer10Min: 20);
+            using var client = new DiscoveryHttpClient(factory);
+            var sess = await client.CreateWorkspaceAsync();
+            await client.SwitchRoleAsync("analyst");
+
+            // =========================================================================
+            // TEST A: Workspace reset DURING AI draft preparation (BeforeDraftAiPersistenceForTesting barrier)
+            // =========================================================================
+            await SeedCohesiveNovelClusterAsync(client);
+            var scanA = await client.PostJsonAsync<DiscoveryScanResponse>("/api/v1/discovery/scan", new DiscoveryScanRequest(7));
+            var candA = Assert.Single(scanA.CandidateIds);
+            var detailA = await client.GetJsonAsync<DiscoveryCandidateDetailDto>($"/api/v1/discovery/candidates/{candA}");
+
+            var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            int quotaBeforeDraft;
+            using (var qScope = factory.Services.CreateScope())
+            {
+                var qDb = qScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                quotaBeforeDraft = (await qDb.GlobalQuotaCounters.AsNoTracking().SingleAsync(c => c.QuotaDay == today)).RequestsUsed;
+            }
+
+            var barrierEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var draftTask = Task.Run(async () =>
+            {
+                using var scope = factory.Services.CreateScope();
+                var ctx = scope.ServiceProvider.GetRequiredService<ScamGraph.Api.Infrastructure.Security.WorkspaceSessionContext>();
+                ctx.IsAuthenticated = true;
+                ctx.SessionId = sess.SessionId;
+                ctx.WorkspaceId = sess.WorkspaceId;
+                ctx.WorkspaceGeneration = sess.WorkspaceGeneration;
+                ctx.Role = DomainStates.Role.Analyst;
+
+                var reviewSvc = scope.ServiceProvider.GetRequiredService<DiscoveryReviewService>();
+                reviewSvc.BeforeDraftAiPersistenceForTesting = async () =>
+                {
+                    barrierEntered.TrySetResult();
+                    await releaseBarrier.Task;
+                };
+
+                return await Assert.ThrowsAsync<ScamGraph.Api.Infrastructure.Security.ApiProblemException>(() =>
+                    reviewSvc.CreateDraftFromCandidateAsync(
+                        candA,
+                        new CreateDraftFromCandidateRequest(detailA.RevisionToken, true, "Race reset during AI draft prepare"),
+                        CancellationToken.None));
+            });
+
+            await barrierEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+            // Reset workspace while PrepareDraftInternalAsync has finished AI call and waits before persistence
+            var resetRespSession = await client.PostJsonAsync<SessionInfoResponse>(
+                "/api/v1/demo/reset",
+                new ResetWorkspaceRequest(true, false));
+            Assert.Equal(2, resetRespSession.WorkspaceGeneration);
+
+            releaseBarrier.TrySetResult();
+            var draftEx = await draftTask.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(409, draftEx.StatusCode);
+            Assert.Equal("WORKSPACE_GENERATION_CHANGED", draftEx.ErrorCode);
+
+            using (var verifyScope = factory.Services.CreateScope())
+            {
+                var vDb = verifyScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                Assert.Equal(0, await vDb.PatternCards.CountAsync(c => c.WorkspaceId == sess.WorkspaceId));
+                Assert.Equal(0, await vDb.PatternVersions.CountAsync(v => v.WorkspaceId == sess.WorkspaceId));
+                Assert.Equal(0, await vDb.PatternSources.CountAsync(s => s.WorkspaceId == sess.WorkspaceId));
+                Assert.Equal(0, await vDb.DiscoveryCandidates.CountAsync(c => c.WorkspaceId == sess.WorkspaceId));
+
+                // Global quota counter preserved (reset must not erase billed draft AI prepare call)
+                var quotaAfterReset = await vDb.GlobalQuotaCounters.AsNoTracking().SingleAsync(c => c.QuotaDay == today);
+                Assert.Equal(quotaBeforeDraft + 1, quotaAfterReset.RequestsUsed);
+            }
+
+            // Old session cookie from generation 1 is rejected / cannot mutate new generation
+            using (var staleSessionScope = factory.Services.CreateScope())
+            {
+                var staleCtx = staleSessionScope.ServiceProvider.GetRequiredService<ScamGraph.Api.Infrastructure.Security.WorkspaceSessionContext>();
+                staleCtx.IsAuthenticated = true;
+                staleCtx.SessionId = sess.SessionId;
+                staleCtx.WorkspaceId = sess.WorkspaceId;
+                staleCtx.WorkspaceGeneration = 1;
+                staleCtx.Role = DomainStates.Role.Analyst;
+
+                var staleScanSvc = staleSessionScope.ServiceProvider.GetRequiredService<EmergingPatternService>();
+                var staleGenEx = await Assert.ThrowsAsync<ScamGraph.Api.Infrastructure.Security.ApiProblemException>(() =>
+                    staleScanSvc.ScanWorkspaceAsync(new DiscoveryScanRequest(7), CancellationToken.None));
+                Assert.Equal(409, staleGenEx.StatusCode);
+                Assert.Equal("WORKSPACE_GENERATION_CHANGED", staleGenEx.ErrorCode);
+            }
+
+            // =========================================================================
+            // TEST B: Re-analysis of member report DURING scan clustering -> 409 DISCOVERY_STALE
+            // =========================================================================
+            var r1 = await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Tuyển cộng tác viên làm nhiệm vụ chốt đơn ảo nhận hoa hồng 15%, yêu cầu nộp phí kích hoạt vào tài khoản DEMO_REANA_01.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Nhóm làm nhiệm vụ cộng tác viên nhận hoa hồng cao, bắt chuyển khoản phí kích hoạt tới DEMO_REANA_02.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Việc làm nhiệm vụ chốt đơn ảo hưởng hoa hồng theo cấp, phải chuyển khoản phí xác minh qua DEMO_REANA_03 mới rút tiền.");
+
+            using (var reanaScope = factory.Services.CreateScope())
+            {
+                var ctx = reanaScope.ServiceProvider.GetRequiredService<ScamGraph.Api.Infrastructure.Security.WorkspaceSessionContext>();
+                ctx.IsAuthenticated = true;
+                ctx.SessionId = resetRespSession.SessionId;
+                ctx.WorkspaceId = resetRespSession.WorkspaceId;
+                ctx.WorkspaceGeneration = resetRespSession.WorkspaceGeneration;
+                ctx.Role = DomainStates.Role.Analyst;
+
+                var scanSvc = reanaScope.ServiceProvider.GetRequiredService<EmergingPatternService>();
+                scanSvc.BeforeScanPersistenceForTesting = async () =>
+                {
+                    using var reanaResp = await client.PostAsync($"/api/v1/reports/{r1.ReportId}/analyze", new { });
+                    reanaResp.EnsureSuccessStatusCode();
+                };
+
+                var staleScanEx = await Assert.ThrowsAsync<ScamGraph.Api.Infrastructure.Security.ApiProblemException>(() =>
+                    scanSvc.ScanWorkspaceAsync(new DiscoveryScanRequest(7), CancellationToken.None));
+                Assert.Equal(409, staleScanEx.StatusCode);
+                Assert.Equal("DISCOVERY_STALE", staleScanEx.ErrorCode);
+
+                var dbCheck = reanaScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                Assert.Equal(0, await dbCheck.DiscoveryCandidates.CountAsync(c => c.WorkspaceId == resetRespSession.WorkspaceId));
+            }
+
+            // =========================================================================
+            // TEST C & D: Active-KB Coverage Filtering + Shared-Lock Approval Race + Replay Status
+            // =========================================================================
+            // Start on a clean generation 3
+            var gen3Sess = await client.PostJsonAsync<SessionInfoResponse>("/api/v1/demo/reset", new ResetWorkspaceRequest(true, false));
+            Assert.Equal(3, gen3Sess.WorkspaceGeneration);
+
+            // Seed 3 refund reports, create & approve PAT-001 covering refund cluster
+            var ref1 = await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Nhân viên sàn thông báo hoàn tiền đơn hàng lỗi, yêu cầu nộp phí xác minh vào DEMO_KB_REF_01.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Bộ phận chăm sóc khách hàng báo hoàn tiền giao dịch, bắt chuyển khoản phí kích hoạt tới DEMO_KB_REF_02.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Thông báo hoàn tiền đơn hàng, yêu cầu chuyển khoản phí xác minh qua DEMO_KB_REF_03 để nhận hoàn trả.");
+
+            var pat001Draft = await client.PostJsonAsync<PatternCardDetailResponse>(
+                "/api/v1/patterns/drafts",
+                new CreatePatternDraftRequest([ref1.ReportId]));
+            var pat001Ver = pat001Draft.Versions.Single();
+            await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{pat001Draft.PatternId}/versions/{pat001Ver.VersionId}/approve",
+                new ApprovePatternVersionRequest(pat001Ver.RevisionToken, true, "Approve active refund baseline card PAT-001"));
+
+            // Now add:
+            // - 3 unseen task/commission scam reports (novel cluster NOT covered by PAT-001)
+            // - 1 unrelated impersonation report
+            // - 1 benign bank control report
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Tuyển cộng tác viên làm nhiệm vụ chốt đơn ảo nhận hoa hồng 15%, yêu cầu nộp phí kích hoạt vào tài khoản DEMO_NOVEL_JOB_01.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Nhóm làm nhiệm vụ cộng tác viên nhận hoa hồng cao, bắt chuyển khoản phí kích hoạt tới DEMO_NOVEL_JOB_02.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Việc làm nhiệm vụ chốt đơn ảo hưởng hoa hồng theo cấp, phải chuyển khoản phí xác minh qua DEMO_NOVEL_JOB_03 mới rút tiền.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Cuộc gọi tự xưng công an thông báo khóa tài khoản khẩn yêu cầu định danh mức 2 và chuyển khoản phí xác minh tới DEMO_SINGLE_IMP_01.");
+            await client.SubmitAndAnalyzeAsync("[DỮ LIỆU GIẢ LẬP] Thông báo chính thức từ ngân hàng: giao dịch hợp lệ đã hoàn tất, không yêu cầu nộp phí hay gửi OTP.");
+
+            // Scan with active PAT-001: refund cluster is covered/suppressed, novel commission cluster is surfaced as below_threshold!
+            var covScan = await client.PostJsonAsync<DiscoveryScanResponse>("/api/v1/discovery/scan", new DiscoveryScanRequest(7));
+            Assert.Equal(1, covScan.ActiveCardCount);
+            Assert.Equal(1, covScan.CompatibleCardCount);
+            Assert.Equal("available", covScan.CoverageStatus);
+            var novelCandId = Assert.Single(covScan.CandidateIds);
+
+            var novelDetail = await client.GetJsonAsync<DiscoveryCandidateDetailDto>($"/api/v1/discovery/candidates/{novelCandId}");
+            Assert.Equal("below_threshold", novelDetail.CoverageStatus);
+            Assert.NotNull(novelDetail.BestPatternSimilarity);
+            Assert.True(novelDetail.BestPatternSimilarity < 0.65);
+            Assert.NotNull(novelDetail.NoveltyScore);
+            Assert.NotNull(novelDetail.BestPattern);
+            Assert.Equal("PAT-001", novelDetail.BestPattern!.PatternCode);
+            Assert.Equal(3, novelDetail.Members.Count);
+            Assert.All(novelDetail.Members, m => Assert.Equal(DomainStates.SuspectedType.JobRelated, m.SuspectedType));
+
+            // Create a separate manual draft PAT-RACE from one of the job reports, and test shared workspace lock blocking stale create-draft on novelCandId!
+            var manualJobDraft = await client.PostJsonAsync<PatternCardDetailResponse>(
+                "/api/v1/patterns/drafts",
+                new CreatePatternDraftRequest([novelDetail.Members[0].ReportId]));
+            var manualJobVer = manualJobDraft.Versions.Single();
+
+            var approveRaceGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var approveRaceRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            // Pause ApproveDraftAsync right before its commit transaction? Better: pause CreateDraftFromCandidateAsync right before transaction while ApproveDraftAsync commits under workspace lock!
+            var candDraftBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var candDraftRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var staleDraftRaceTask = Task.Run(async () =>
+            {
+                using var scope = factory.Services.CreateScope();
+                var ctx = scope.ServiceProvider.GetRequiredService<ScamGraph.Api.Infrastructure.Security.WorkspaceSessionContext>();
+                ctx.IsAuthenticated = true;
+                ctx.SessionId = gen3Sess.SessionId;
+                ctx.WorkspaceId = gen3Sess.WorkspaceId;
+                ctx.WorkspaceGeneration = gen3Sess.WorkspaceGeneration;
+                ctx.Role = DomainStates.Role.Analyst;
+
+                var reviewSvc = scope.ServiceProvider.GetRequiredService<DiscoveryReviewService>();
+                reviewSvc.BeforeDraftAiPersistenceForTesting = async () =>
+                {
+                    candDraftBarrier.TrySetResult();
+                    await candDraftRelease.Task;
+                };
+
+                return await Assert.ThrowsAsync<ScamGraph.Api.Infrastructure.Security.ApiProblemException>(() =>
+                    reviewSvc.CreateDraftFromCandidateAsync(
+                        novelCandId,
+                        new CreateDraftFromCandidateRequest(novelDetail.RevisionToken, true, "Race against concurrent PatternCard approval"),
+                        CancellationToken.None));
+            });
+
+            await candDraftBarrier.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            // Concurrently approve manualJobDraft (locks workspace + pattern_cards -> commits active card!)
+            var approvedManualJob = await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{manualJobDraft.PatternId}/versions/{manualJobVer.VersionId}/approve",
+                new ApprovePatternVersionRequest(manualJobVer.RevisionToken, true, "Concurrent card approval covering same job behavior"));
+            Assert.Equal("active", approvedManualJob.Status);
+
+            candDraftRelease.TrySetResult();
+            var candRaceEx = await staleDraftRaceTask.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(409, candRaceEx.StatusCode);
+            Assert.Equal("DISCOVERY_STALE", candRaceEx.ErrorCode);
+
+            // Reset to clean Gen 4 to verify authorized create-draft replay accuracy (draft_only -> active -> revoked) with ZERO extra AI calls
+            var gen4Sess = await client.PostJsonAsync<SessionInfoResponse>("/api/v1/demo/reset", new ResetWorkspaceRequest(true, false));
+            Assert.Equal(4, gen4Sess.WorkspaceGeneration);
+            await SeedCohesiveNovelClusterAsync(client);
+            var replayScan = await client.PostJsonAsync<DiscoveryScanResponse>("/api/v1/discovery/scan", new DiscoveryScanRequest(7));
+            var replayCandId = Assert.Single(replayScan.CandidateIds);
+            var replayCandDet = await client.GetJsonAsync<DiscoveryCandidateDetailDto>($"/api/v1/discovery/candidates/{replayCandId}");
+
+            using var draftCreateResp = await client.PostAsync(
+                $"/api/v1/discovery/candidates/{replayCandId}/create-draft",
+                new CreateDraftFromCandidateRequest(replayCandDet.RevisionToken, true, "Initial draft create for replay status check"));
+            Assert.Equal(HttpStatusCode.Created, draftCreateResp.StatusCode);
+            var draftCreatedPayload = (await draftCreateResp.Content.ReadFromJsonAsync<CreateDraftFromCandidateResponse>(JsonOpts))!;
+            Assert.Equal("draft_only", draftCreatedPayload.PatternStatus);
+
+            int quotaAfterInitialDraft;
+            using (var qScope = factory.Services.CreateScope())
+            {
+                var qDb = qScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                quotaAfterInitialDraft = (await qDb.GlobalQuotaCounters.AsNoTracking().SingleAsync(c => c.QuotaDay == today)).RequestsUsed;
+            }
+
+            // Replay #1 while still draft_only -> HTTP 200, draft_only, 0 AI calls
+            using (var r1Resp = await client.PostAsync(
+                $"/api/v1/discovery/candidates/{replayCandId}/create-draft",
+                new CreateDraftFromCandidateRequest(replayCandDet.RevisionToken, true, "Replay while draft_only")))
+            {
+                Assert.Equal(HttpStatusCode.OK, r1Resp.StatusCode);
+                var p1 = (await r1Resp.Content.ReadFromJsonAsync<CreateDraftFromCandidateResponse>(JsonOpts))!;
+                Assert.Equal("draft_only", p1.PatternStatus);
+                Assert.Equal(draftCreatedPayload.PatternId, p1.PatternId);
+            }
+
+            using (var qScope = factory.Services.CreateScope())
+            {
+                var qDb = qScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                Assert.Equal(quotaAfterInitialDraft, (await qDb.GlobalQuotaCounters.AsNoTracking().SingleAsync(c => c.QuotaDay == today)).RequestsUsed);
+            }
+
+            // Approve PAT -> Replay #2 must report patternStatus="active" with 0 extra AI calls!
+            var patDet = await client.GetJsonAsync<PatternCardDetailResponse>($"/api/v1/patterns/{draftCreatedPayload.PatternId}");
+            var patVer = patDet.Versions.Single();
+            await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{patDet.PatternId}/versions/{patVer.VersionId}/approve",
+                new ApprovePatternVersionRequest(patVer.RevisionToken, true, "Approve to verify replay status = active"));
+
+            int quotaAfterApprove;
+            using (var qScope = factory.Services.CreateScope())
+            {
+                var qDb = qScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                quotaAfterApprove = (await qDb.GlobalQuotaCounters.AsNoTracking().SingleAsync(c => c.QuotaDay == today)).RequestsUsed;
+            }
+
+            using (var r2Resp = await client.PostAsync(
+                $"/api/v1/discovery/candidates/{replayCandId}/create-draft",
+                new CreateDraftFromCandidateRequest(replayCandDet.RevisionToken, true, "Replay while active")))
+            {
+                Assert.Equal(HttpStatusCode.OK, r2Resp.StatusCode);
+                var p2 = (await r2Resp.Content.ReadFromJsonAsync<CreateDraftFromCandidateResponse>(JsonOpts))!;
+                Assert.Equal("active", p2.PatternStatus);
+            }
+
+            // Revoke PAT -> Replay #3 must report patternStatus="revoked" with 0 extra AI calls!
+            await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{patDet.PatternId}/revoke",
+                new RevokePatternCardRequest(patVer.VersionId, "Revoke to verify replay status = revoked"));
+
+            using (var r3Resp = await client.PostAsync(
+                $"/api/v1/discovery/candidates/{replayCandId}/create-draft",
+                new CreateDraftFromCandidateRequest(replayCandDet.RevisionToken, true, "Replay while revoked")))
+            {
+                Assert.Equal(HttpStatusCode.OK, r3Resp.StatusCode);
+                var p3 = (await r3Resp.Content.ReadFromJsonAsync<CreateDraftFromCandidateResponse>(JsonOpts))!;
+                Assert.Equal("revoked", p3.PatternStatus);
+            }
+
+            using (var qScope = factory.Services.CreateScope())
+            {
+                var qDb = qScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                Assert.Equal(quotaAfterApprove, (await qDb.GlobalQuotaCounters.AsNoTracking().SingleAsync(c => c.QuotaDay == today)).RequestsUsed);
+            }
+        }
+        finally
+        {
+            await DropDisposableDatabaseAsync(baseConn, dbName);
+        }
+    }
+
     private sealed class DiscoveryHttpClient(WebApplicationFactory<Program> factory) : IDisposable
     {
         private readonly HttpClient _http = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });

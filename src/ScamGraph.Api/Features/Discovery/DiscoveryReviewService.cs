@@ -245,17 +245,14 @@ public sealed class DiscoveryReviewService(
         using var draftGuard = quotaGuard.AcquireDiscoveryDraftSingleFlight(candidateId);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
-        var ws = isPg
-            ? await db.Workspaces
-                .FromSqlInterpolated($"SELECT * FROM workspaces WHERE \"Id\" = {workspaceId} FOR UPDATE")
-                .FirstOrDefaultAsync(ct)
-            : await db.Workspaces.FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
-
-        if (ws is null || ws.Status != DomainStates.Workspace.Active || ws.Generation != generation)
-        {
-            throw new ApiProblemException(StatusCodes.Status409Conflict, "WORKSPACE_GENERATION_CHANGED", "Workspace đã đặt lại", "Không thể cập nhật đề xuất của thế hệ workspace cũ.");
-        }
+        var isPg = WorkspaceLockHelper.IsPostgres(db);
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(
+            db,
+            workspaceId,
+            generation,
+            ct,
+            "Workspace đã đặt lại",
+            "Không thể cập nhật đề xuất của thế hệ workspace cũ.");
 
         var candidate = isPg
             ? await db.DiscoveryCandidates
@@ -342,12 +339,17 @@ public sealed class DiscoveryReviewService(
             preCandidate.DraftPatternId.HasValue &&
             preCandidate.DraftVersionId.HasValue)
         {
+            var livePatternStatus = await db.PatternCards.AsNoTracking()
+                .Where(c => c.WorkspaceId == workspaceId && c.Id == preCandidate.DraftPatternId.Value)
+                .Select(c => c.Status)
+                .FirstOrDefaultAsync(ct) ?? DomainStates.CardStatus.DraftOnly;
+
             return (new CreateDraftFromCandidateResponse(
                 candidateId,
                 DomainStates.DiscoveryCandidateStatus.DraftCreated,
                 preCandidate.DraftPatternId.Value,
                 preCandidate.DraftVersionId.Value,
-                DomainStates.CardStatus.DraftOnly), false);
+                livePatternStatus), false);
         }
 
         EnsureRevisionToken(preCandidate.RevisionToken, request.RevisionToken);
@@ -391,20 +393,13 @@ public sealed class DiscoveryReviewService(
 
         // 3. Atomic commit in consistent lock order: workspaces -> discovery_candidates -> pattern_cards/versions/sources/audit
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var ws = isPg
-            ? await db.Workspaces
-                .FromSqlInterpolated($"SELECT * FROM workspaces WHERE \"Id\" = {workspaceId} FOR UPDATE")
-                .FirstOrDefaultAsync(ct)
-            : await db.Workspaces.FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
-
-        if (ws is null || ws.Status != DomainStates.Workspace.Active || ws.Generation != initialGeneration)
-        {
-            throw new ApiProblemException(
-                StatusCodes.Status409Conflict,
-                "WORKSPACE_GENERATION_CHANGED",
-                "Workspace đã đặt lại trong khi đang tạo bản nháp",
-                "Thao tác tạo bản nháp từ thế hệ workspace cũ đã bị hủy.");
-        }
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(
+            db,
+            workspaceId,
+            initialGeneration,
+            ct,
+            "Workspace đã đặt lại trong khi đang tạo bản nháp",
+            "Thao tác tạo bản nháp từ thế hệ workspace cũ đã bị hủy.");
 
         var candidate = isPg
             ? await db.DiscoveryCandidates
@@ -422,13 +417,18 @@ public sealed class DiscoveryReviewService(
             candidate.DraftPatternId.HasValue &&
             candidate.DraftVersionId.HasValue)
         {
+            var livePatternStatus = await db.PatternCards.AsNoTracking()
+                .Where(c => c.WorkspaceId == workspaceId && c.Id == candidate.DraftPatternId.Value)
+                .Select(c => c.Status)
+                .FirstOrDefaultAsync(ct) ?? DomainStates.CardStatus.DraftOnly;
+
             await tx.RollbackAsync(ct);
             return (new CreateDraftFromCandidateResponse(
                 candidateId,
                 DomainStates.DiscoveryCandidateStatus.DraftCreated,
                 candidate.DraftPatternId.Value,
                 candidate.DraftVersionId.Value,
-                DomainStates.CardStatus.DraftOnly), false);
+                livePatternStatus), false);
         }
 
         EnsureRevisionToken(candidate.RevisionToken, request.RevisionToken);

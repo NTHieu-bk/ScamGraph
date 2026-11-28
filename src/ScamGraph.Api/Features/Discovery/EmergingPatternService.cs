@@ -164,22 +164,15 @@ public sealed class EmergingPatternService(
             await BeforeScanPersistenceForTesting();
         }
 
-        // 4. Persist atomically under workspace row lock + generation/snapshot revalidation
+        // 4. Persist atomically under shared workspace row lock + generation/coverage/member snapshot revalidation
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var ws = isPg
-            ? await db.Workspaces
-                .FromSqlInterpolated($"SELECT * FROM workspaces WHERE \"Id\" = {workspaceId} FOR UPDATE")
-                .FirstOrDefaultAsync(ct)
-            : await db.Workspaces.FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
-
-        if (ws is null || ws.Status != DomainStates.Workspace.Active || ws.Generation != initialGeneration)
-        {
-            throw new ApiProblemException(
-                StatusCodes.Status409Conflict,
-                "WORKSPACE_GENERATION_CHANGED",
-                "Workspace đã được đặt lại trong khi đang quét Discovery",
-                "Kết quả quét từ thế hệ workspace cũ đã bị hủy để đảm bảo cô lập dữ liệu.");
-        }
+        await WorkspaceLockHelper.LockActiveWorkspaceAsync(
+            db,
+            workspaceId,
+            initialGeneration,
+            ct,
+            "Workspace đã được đặt lại trong khi đang quét Discovery",
+            "Kết quả quét từ thế hệ workspace cũ đã bị hủy để đảm bảo cô lập dữ liệu.");
 
         // Re-verify active cards didn't shift underneath scan
         var recheckCoverage = await LoadActiveCardsSnapshotAsync(
@@ -199,6 +192,55 @@ public sealed class EmergingPatternService(
                 "DISCOVERY_STALE",
                 "Kho tri thức vừa thay đổi trong khi quét",
                 "Pattern Card đã duyệt vừa thay đổi trong lúc hệ thống tổng hợp nhóm đề xuất. Vui lòng quét lại.");
+        }
+
+        // Re-verify member reports & latest successful vectors/analyses did not shift underneath clustering
+        var candidateMemberPairs = clustered.Candidates
+            .SelectMany(c => c.Members)
+            .GroupBy(m => m.ReportId)
+            .ToDictionary(g => g.Key, g => g.First().AnalysisId);
+        if (candidateMemberPairs.Count > 0)
+        {
+            var memberReportIds = candidateMemberPairs.Keys.ToList();
+            var liveAnalyzedReportIds = await db.Reports.AsNoTracking()
+                .Where(r => r.WorkspaceId == workspaceId && memberReportIds.Contains(r.Id) && r.Status == DomainStates.Report.Analyzed)
+                .Select(r => r.Id)
+                .ToListAsync(ct);
+
+            var liveVectors = await (
+                from rv in db.ReportVectors.AsNoTracking()
+                join a in db.Analyses.AsNoTracking()
+                    on new { rv.WorkspaceId, Id = rv.AnalysisId } equals new { a.WorkspaceId, a.Id }
+                where rv.WorkspaceId == workspaceId
+                      && rv.IsLatestForReport
+                      && memberReportIds.Contains(rv.ReportId)
+                      && !a.InFlight
+                      && a.CompletedAt != null
+                      && a.ErrorCode == null
+                select new
+                {
+                    rv.ReportId,
+                    rv.AnalysisId,
+                    rv.Model,
+                    rv.Dimension,
+                    rv.DescriptorVersion
+                })
+                .ToDictionaryAsync(x => x.ReportId, ct);
+
+            if (liveAnalyzedReportIds.Count != candidateMemberPairs.Count ||
+                candidateMemberPairs.Any(kv =>
+                    !liveVectors.TryGetValue(kv.Key, out var liveVec) ||
+                    liveVec.AnalysisId != kv.Value ||
+                    !string.Equals(liveVec.Model, embeddingModel, StringComparison.Ordinal) ||
+                    liveVec.Dimension != expectedDim ||
+                    !string.Equals(liveVec.DescriptorVersion, descriptorVersion, StringComparison.Ordinal)))
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status409Conflict,
+                    "DISCOVERY_STALE",
+                    "Báo cáo nguồn vừa thay đổi trong khi quét",
+                    "Một hoặc nhiều báo cáo thành viên vừa được phân tích lại trong lúc gom cụm. Vui lòng quét lại.");
+            }
         }
 
         var now = DateTimeOffset.UtcNow;
