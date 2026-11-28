@@ -44,3 +44,12 @@ public sealed class SecurityOptions
     public string EntityHmacSecret { get; set; } = string.Empty;
     public bool RequireSecureCookies { get; set; } = false;
 }
+
+public sealed class FeatureFlagsOptions
+{
+    public const string SectionName = "Features";
+    public bool ProtectEnabled { get; set; } = true;
+    public bool DiscoveryEnabled { get; set; } = false;
+    public bool DashboardEnabled { get; set; } = false;
+    public bool ImageInputEnabled { get; set; } = false;
+}

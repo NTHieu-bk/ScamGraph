@@ -211,3 +211,26 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
 - **Benchmark Report:** `docs/V5_BENCHMARK_REPORT.md`.
 - **Gate `G1` status:** Remains `BLOCKED` strictly pending `M1.5` (Owner-approved public HTTPS staging deployment & external E2E). All local M1 criteria (`M1.0`–`M1.4`) are now `PASS` / `PASS_LIVE`.
 - **Next milestone recommendation (do not execute yet):** Present `docs/V5_BENCHMARK_REPORT.md` to owner for sign-off; request owner decision on **M1.5 (Staging HTTPS hosting choice)** and/or starting **M2 (ScamGraph Protect text-first)**.
+
+---
+
+## Task 0 (M1.4 Closure) & Milestone M2 (`ScamGraph Protect` Text-First) + M1.5 Prep (`2026-11-28`)
+- **Status:** `PASS` / `PASS_LIVE` (Owner-approved execution of M2 ahead of M1.5; `G1` remains `BLOCKED` strictly pending public HTTPS staging deployment & External E2E)
+- **Task 0 (`d0ce716`) — Provider Defaults & Benchmark Clarifications:**
+  - Updated `.env.example`, `docker-compose.yml`, `src/ScamGraph.Api/appsettings.json`, and `README.md` to use **Google Gemini Free Tier** defaults (`https://generativelanguage.googleapis.com/v1beta/openai/`, `gemini-3.5-flash-lite`, `gemini-embedding-001`, 1536 dims) while keeping OpenAI configurable; verified `docker compose config -q`.
+  - Refined `docs/V5_BENCHMARK_REPORT.md` without altering any locked `evaluation/results/*` artifacts: distinguished `824` recorded sample-level HTTP calls (`16` retries) from `~988` nominal expected provider calls, separated quote existence grounding from semantic correctness, explicitly recorded that `D` did not beat `B`/`C`/`D_NO_CARDS` on binary `Decided F1`, framed `SYN-BENG-25` RAG anchoring as a hypothesis, and added a 5-item M6 benchmark backlog.
+- **Backend Feature Flags (Additive, Zero V4 Schema/Route Changes):**
+  - Added `FeatureFlagsOptions` (`Features:ProtectEnabled=true`, `DiscoveryEnabled=false`, `DashboardEnabled=false`, `ImageInputEnabled=false`) in `ScamGraphOptions.cs`, `appsettings.json`, `Program.cs`, `Contracts/ApiContracts.cs` (`FeatureCapabilitiesDto` + optional `Features` on `SessionInfoResponse`), and `WorkspaceDemoService.cs`.
+  - Added integration test `T22_SessionFeatureFlags_And_ReporterProjection_Privacy` in `tests/ScamGraph.IntegrationTests/ScamGraphAcceptanceIntegrationTests.cs` verifying default `Features`, runtime override (`ProtectEnabled=false`), role switching, and strict Reporter DTO exclusion of `extraction`, `entities`, `similarity`, `patternId`, and `versionId`.
+- **Frontend M2 (`ScamGraph Protect` — Text-First, Mobile-First):**
+  - Updated `src/scamgraph-web/src/api/{types.ts,client.ts}` (`FeatureCapabilities`, `AbortSignal` support), `src/context/SessionContext.tsx` (`sessionVersion` invalidation counter), `src/App.tsx` (`/` defaults to `/protect` when enabled, clean fallback when disabled, V4 routes preserved), and `src/components/AppLayout.tsx` (role-aware nav hiding Analyst links from Reporter while preserving V4 role-switch behavior on `/patterns`/`/investigation` → `/report`).
+  - Added `src/pages/ProtectPage.tsx` and `src/features/protect/{protectUtils.ts,ScamInput.tsx,RiskResult.tsx,EvidenceHighlights.tsx,KnowledgeMatch.tsx,SafetyActionList.tsx}`: single focal textarea (`4000` max), 3 synthetic presets, default-unchecked synthetic consent gate, 4 outcome states (`suspicious`, `insufficient_information`, `no_clear_indicators`, `failed`), zero uncalibrated `%` or raw similarity floats, zero `"an toàn tuyệt đối"` promise, strict client-side safe projection, Vietnamese `422`/`429`/`503`/`409`/`401` mapping, `AbortController` + reset cleanup, and `ProtectPage.test.tsx` (6 unit tests).
+- **M1.5 Staging Preparation Doc (No Cloud Deployment / Billing):**
+  - Created `docs/V5_STAGING_HOSTING_PLAN.md` comparing Railway/Render, Fly.io, and VPS + Caddy + Docker Compose, alongside mandatory TLS/Env/Security checklist and External E2E verification steps.
+- **Full M2 Verification Results:**
+  - `dotnet build ScamGraph.sln -m:1 -nr:false` → Exit `0` (`0 Warning(s), 0 Error(s)`).
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION` `dotnet test ScamGraph.sln --no-build -m:1` → Exit `0`, **`21/21` unit + `13/13` integration (`0` failed, `0` skipped)** against real PostgreSQL `17.12` + `pgvector 0.8.7`.
+  - `npm --prefix src/scamgraph-web run test` → Exit `0`, **`9/9` passed** (`StatusBadges.test.tsx` 3 + `ProtectPage.test.tsx` 6).
+  - `npm --prefix src/scamgraph-web run build` → Exit `0` (`tsc -b && vite build`).
+  - Playwright E2E (`npm --prefix src/scamgraph-web run test:e2e` against built SPA + API `127.0.0.1:5095`) → Exit `0`, **`3/3` passed (`scamgraph-v4.spec.ts` 1 + `scamgraph-v5.spec.ts` 2 desktop/mobile `390x844`)**; screenshots saved at `docs/screenshots/v5-protect-{suspicious-desktop,mobile}.png`.
+  - Live Docker Stack (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier): `/api/v1/health/live` = `200`, `/api/v1/health/ready` = `200`, `POST /api/v1/demo/workspaces` (`201`) & `GET /api/v1/session` (`200`) report `aiMode="live"` & `features.protectEnabled=true` (`M3-M5=false`); 2-call live Gemini `/protect` Playwright check (`suspicious` + `no_clear_indicators` hard negative, `leakedFields=[]`) → **`PASS_LIVE`** (`docs/screenshots/v5-protect-live-gemini.png`).

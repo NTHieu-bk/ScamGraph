@@ -1,5 +1,11 @@
 namespace ScamGraph.Api.Contracts;
 
+public sealed record FeatureCapabilitiesDto(
+    bool ProtectEnabled,
+    bool DiscoveryEnabled,
+    bool DashboardEnabled,
+    bool ImageInputEnabled);
+
 public sealed record SessionInfoResponse(
     Guid SessionId,
     Guid WorkspaceId,
@@ -9,7 +15,8 @@ public sealed record SessionInfoResponse(
     bool CanSwitchToAnalyst,
     string AiMode,
     DateTimeOffset ExpiresAt,
-    string CsrfToken);
+    string CsrfToken,
+    FeatureCapabilitiesDto? Features = null);
 
 public sealed record SwitchRoleRequest(string Role);
 

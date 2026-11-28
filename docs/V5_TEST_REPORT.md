@@ -23,17 +23,29 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 
 ---
 
+## 1B. Kết quả Kiểm thử Task 0 & M2 (`ScamGraph Protect` Text-First, `2026-11-28`)
+
+| Hạng mục | Lệnh thực thi | Exit Code | Môi trường | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| Task 0 Docker Compose Defaults | `docker compose config -q` | `0` | Local CLI | Gemini Free Tier defaults hợp lệ trong `.env.example`, `docker-compose.yml`, `appsettings.json`, `README.md` (`d0ce716`) | `PASS` |
+| Backend Build + Real PG Regression (`+ T22`) | `dotnet build ScamGraph.sln` + `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln --no-build` | `0` | `.NET 10.0.404`, PG `17.12`, `vector=0.8.7` | **`0 Warning(s), 0 Error(s)`**; **`21/21` unit + `13/13` integration (`0` failed, `0` skipped)**; `T22` xác minh `Features` on/off & ẩn `extraction`/`entities`/`similarity`/`patternId`/`versionId` khỏi Reporter | `PASS` |
+| Frontend Unit Tests & TS Build | `npm --prefix src/scamgraph-web run test && npm --prefix src/scamgraph-web run build` | `0` | Vitest `3.2.7`, Vite `6.4.6`, `tsc -b` | **`9/9` passed** (`StatusBadges` 3 + `ProtectPage` 6: consent gate, >4000 chars, suspicious UI + no `%`, hard negative, failed retry, 429/reset abort); `tsc -b && vite build` `0` errors | `PASS` |
+| Playwright E2E (`V4` + `V5` Desktop & Mobile) | `npm --prefix src/scamgraph-web run test:e2e` (built SPA trên `127.0.0.1:5095`) | `0` | Headless MS Edge (`AI__Mode=mock`) | **`3/3` passed (`5.6s`)**: `scamgraph-v4.spec.ts` (`3.6s`), `scamgraph-v5.spec.ts` desktop (`3.9s`: `/protect`, Pattern Card loop, hard negative, reset) & mobile `390x844` (`757ms`: `overflow <= 2`, `insufficient_information` + `suspicious`); screenshots trong `docs/screenshots/` | `PASS_MOCK` |
+| Live Docker + Gemini `/protect` Smoke | `docker compose up --build -d api` (`API_PORT=8088`) + 2-call Playwright live check + HTTP session check | `0` | PG `17.12` + `gemini-3.5-flash-lite` + `gemini-embedding-001` | `/health/live=200`, `/health/ready=200`, `session.aiMode="live"`, `features.protectEnabled=true` (`M3-M5=false`); 2 kịch bản live (`suspicious` + hard negative `no_clear_indicators`), `leakedFields=[]`, screenshot [`v5-protect-live-gemini.png`](./screenshots/v5-protect-live-gemini.png) | `PASS_LIVE` |
+
+---
+
 ## 2. Ma trận Kiểm thử V5 (`V5-R01` – `V5-L02` theo `IMPLEMENT_V5.md` §13)
 
 | ID | Nhóm | Trạng thái hiện tại | Ghi chú / Bằng chứng |
 |---|---|---|---|
-| `V5-R01` | Build & V4 regression | `PASS` (`0` warnings) | `21/21` unit + `12/12` integration (`0` skipped) + `3/3` Vitest + Vite build + Docker build. |
-| `V5-R02` | V4 API/DTO backward compatibility | `PASS` | Bảo toàn tương thích ngược 100%. |
+| `V5-R01` | Build & V4 regression | `PASS` (`0` warnings) | `21/21` unit + `13/13` integration (`0` skipped) + `9/9` Vitest + `3/3` Playwright E2E (`scamgraph-v4.spec.ts` PASS) + Docker build. |
+| `V5-R02` | V4 API/DTO backward compatibility | `PASS` | `SessionInfo.Features` mang tính bổ sung (`nullable`), toàn bộ endpoint & luồng `/report`/`/investigation`/`/patterns` giữ nguyên 100%. |
 | `V5-R03` | Real PostgreSQL migration, V1→V2 supersede & race matrix | `PASS` | `R04_R05`, `M1_1`, `M1_4` trên PostgreSQL `17.12` + `pgvector 0.8.7`. |
 | `V5-R04` | Vector exact search parity & invalid vector guards | `PASS` | `pgvector 0.8.7` `<=>` sai số `< 1e-5`. |
 | `V5-S03` | Global quota persisted across restart/reset on real PG | `PASS` | Xác minh trực tiếp trên `M1_1`. |
 | `V5-E01` – `V5-E04` | Frozen config enforcement, paired ablation & live `A/B/C/D_NO_CARDS/D` | **`PASS_LIVE`** | Hoàn tất 4 lượt chạy chính thức (`V2/V1` val & test) với `--frozen-config`, báo cáo tại [`docs/V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md). |
-| `V5-P01` – `V5-P05` | M2 ScamGraph Protect | `NOT_RUN` | Chưa triển khai. |
+| `V5-P01` – `V5-P05` | M2 ScamGraph Protect (feature flags, Reporter projection privacy, 4 outcomes, abort/reset, mobile + a11y + live Gemini) | **`PASS` / `PASS_LIVE`** | `T22` PG/API (`Features` + zero analyst-field leaks), `6/6` `ProtectPage.test.tsx`, `2/2` `scamgraph-v5.spec.ts` (`390x844` overflow `<=2`), và live Gemini 2-case smoke (`PASS_LIVE`). |
 | `V5-D01` – `V5-D14` | M3 Emerging Scam Discovery | `NOT_RUN` | Chưa triển khai. |
 | `V5-W01` – `V5-W02` | M4 Workspace Dashboard | `NOT_RUN` | Chưa triển khai. |
 | `V5-I01` – `V5-I05` | M5 Optional Multimodal Image | `NOT_RUN` | Tùy chọn (`OPTIONAL`). |
