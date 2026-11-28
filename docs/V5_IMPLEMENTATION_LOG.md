@@ -112,3 +112,44 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - `npm --prefix src/scamgraph-web run test` → Exit `0`, `3 passed` (`PASS`)
   - `npm --prefix src/scamgraph-web run build` → Exit `0`, `0` TS errors (`PASS`)
 - **Rollback strategy:** `git revert 385e314` restores transitive resolution of `SQLitePCLRaw.lib.e_sqlite3 2.1.10`.
+
+---
+
+## Milestone M1.1 (Part 2 — Completed) — Real PostgreSQL 17 + `pgvector` Verification
+- **Status:** `PASS` (Real PostgreSQL 17.12 + `pgvector 0.8.7` verified; 2 real V4 concurrency/ordering bugs caught and fixed in `2b2ebcd`)
+- **Baseline commit / current commit:** `f47734f` → `2b2ebcd` (`upgrade/scamgraph-v5`)
+- **Environment verified:**
+  - Docker Client `29.9.3` / Server `29.9.3` (`linux`), `scamgraph-postgres` (`pgvector/pgvector:pg17`) healthy, bound strictly to `127.0.0.1:5432->5432/tcp`.
+  - Verified `PostgreSQL 17.12` and `pg_available_extensions` `vector=0.8.7`.
+- **Root-cause bugs caught by real PostgreSQL tests & fixed (`2b2ebcd`):**
+  1. `PatternLifecycleService.ApproveDraftAsync`: concurrent `approve` requests on PostgreSQL `READ COMMITTED` raced on `INSERT INTO pattern_vectors` (`23505 PK_pattern_vectors`) and returned `500` instead of `409`. Fixed by acquiring row lock (`SELECT * FROM pattern_cards ... FOR UPDATE`) on PostgreSQL inside the short commit transaction (after `EmbedAsync` completes) + mapping unique constraint conflicts (`23505` / SQLite `19`) to `409 CONCURRENT_VERSION_STATE_CHANGE`.
+  2. `PatternLifecycleService.ApproveDraftAsync`: approving `v2` to supersede `v1` could fail with filtered unique index violation `(WorkspaceId, PatternId) WHERE State='approved'` due to EF Core batch statement ordering. Fixed by flushing `prevApproved` (`State = Superseded`) via `SaveChangesAsync` inside the same atomic transaction before setting `version.State = Approved`.
+- **Commands executed & actual test counts:**
+  - `docker compose up -d postgres && docker compose ps postgres` → Exit `0` (`healthy`, `127.0.0.1:5432->5432/tcp`)
+  - `dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` → Exit `0` (`0 Warning(s), 0 Error(s)`)
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION` (disposable per-test DBs) `dotnet test ScamGraph.sln --no-build` → Exit `0`:
+    - `ScamGraph.UnitTests`: `19 passed, 0 failed, 0 skipped` (`PASS`)
+    - `ScamGraph.IntegrationTests`: `11 passed, 0 failed, 0 skipped` (includes `9` SQLite/Mock suites + **both** real PostgreSQL 17 + `pgvector` suites `R04_R05` and `M1_1` — `0` skipped!)
+
+---
+
+## Milestone M1.3 & M1.4 (Partial — Blocked on OpenAI Account Credits)
+- **Status:** `BLOCKED` (`HTTP 429 insufficient_quota / credit_balance_exhausted` from OpenAI API; Docker live stack & fail-closed provider failure handling verified `PASS`)
+- **Docker live stack verification (`PASS`):**
+  - Multi-stage `Dockerfile` built cleanly (`node:22-alpine` Vite bundle + `.NET 10` Release publish + `aspnet:10.0` runtime, image `scamgraph-api:latest`).
+  - Made host API port configurable in `docker-compose.yml` (`127.0.0.1:${API_PORT:-8080}:8080`) because host port `8080` is occupied by an unrelated container (`web-frontend-server`) on this workstation; started `scamgraph-api` on `127.0.0.1:8088->8080/tcp`.
+  - Confirmed startup migration `20261127173236_InitialPostgresSchema` applied cleanly to PostgreSQL `scamgraph`.
+  - Confirmed `GET /api/v1/health/live` → `200 OK`, `GET /api/v1/health/ready` → `200 OK` (`{"status":"ready"}`), `GET /` SPA → `200 OK`.
+  - Confirmed live session reports `aiMode: "live"` (no fallback to mock).
+  - Verified **provider failure handling** live: `POST /api/v1/reports/{id}/analyze` returned `HTTP 503` (`code: "AI_UPSTREAM_429"`) and persisted `status: "failed"`, `errorCode: "AI_UPSTREAM_429"`, `assessment: null` (never fabricated a safe result).
+- **Live OpenAI diagnostic (`BLOCKED`):**
+  - `ScamGraph.EvalRunner --live-smoke` → Exit `1` (`HTTP 429` from OpenAI).
+  - Direct error-code check (without printing key) confirmed: `OPENAI_HTTP=429 type=insufficient_quota code=credit_balance_exhausted` ("You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.").
+- **M1.4 Cost Estimate Prepared (Awaiting Credits + Owner Approval):**
+  - Formula from `evaluation/runner/Program.cs` (`--baseline ALL` with paired `D_NO_CARDS`/`D` caching): Chat calls = $S + 7N$, Embedding calls = $S + K + 2N$.
+  - `v2 validation` pilot ($S=10, K=4, N=8$): `66` chat + `30` embed = `96` calls (~`~\$0.021`).
+  - Full M1.4 (`v2 val` + `v2 test` + `v1 val` + `v1 test`) + M1.3 smoke/E2E: ~`728` chat + `286` embed = `1,014` calls (~`~\$0.23` estimated at `gpt-4o-mini` \$0.15/\$0.60 per 1M & `text-embedding-3-small` \$0.02 per 1M; conservative 2× buffer ~`\$0.50`).
+- **Security Hygiene Verified:**
+  - `.env` is ignored by Git (`git check-ignore .env` → `.env`); Git history scan (`git log --all -p` for `sk-proj-`) → `False` (`0` exposures); `.env.example` restored to placeholders only (`EXAMPLE_CLEAN=True`).
+- **Blocker & Owner Action Required:**
+  - Add billing credits to OpenAI API account (or supply a funded OpenAI/compatible API key in `.env`), then confirm to re-run `--live-smoke`, full M1.3 live E2E, and M1.4 `v2 validation` pilot before full benchmark approval.

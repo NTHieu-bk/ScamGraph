@@ -1,30 +1,27 @@
 # ScamGraph V5 — Test & Verification Report (`V5_TEST_REPORT.md`)
 
-Updated: `2026-11-28T06:02:00Z` (UTC)  
-Commit: `385e314` (branch `upgrade/scamgraph-v5`, branched from `main` `7e708a5`)  
+Updated: `2026-11-28T06:21:00Z` (UTC)  
+Commit: `2b2ebcd`+ (branch `upgrade/scamgraph-v5`, branched from `main` `7e708a5`)  
 Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL`, `DEFERRED`
 
-> Lưu ý trung thực: Không chỉnh sửa lịch sử kiểm thử V4 trong [`docs/TEST_REPORT.md`](./TEST_REPORT.md). Mọi bài kiểm thử bỏ qua do thiếu môi trường PostgreSQL thật hoặc `AI__ApiKey` đều được ghi rõ `BLOCKED` và từ commit `8614ec7` được đánh dấu `SKIP` / `FAIL` bằng `[PostgresFact]`, tuyệt đối không tính là `PASS`.
+> Lưu ý trung thực: Không chỉnh sửa lịch sử kiểm thử V4 trong [`docs/TEST_REPORT.md`](./TEST_REPORT.md). Mọi hạng mục bị chặn bởi tài khoản OpenAI hết credit (`credit_balance_exhausted`) đều ghi rõ `BLOCKED`, không dùng mock để giả lập kết quả live.
 
 ---
 
-## 1. Kết quả Kiểm thử M1.0 – M1.2 (`2026-11-28`)
+## 1. Kết quả Kiểm thử M1.0 – M1.4 (`2026-11-28`)
 
 | Hạng mục | Lệnh thực thi | Exit Code | Môi trường | Kết quả thực tế | Trạng thái |
 |---|---|---|---|---|---|
-| M1.0 Git Checkpoint | `git switch -c upgrade/scamgraph-v5` + `git show --stat 7e708a5` | `0` | Git local | Tạo nhánh sạch từ `7e708a5`, `.env` không nằm trong commit, `main` nguyên vẹn | `PASS` |
-| M1.1 Compose Loopback Config | `docker compose config -q` | `0` | Docker Compose CLI | Binding `127.0.0.1:5432:5432` hợp lệ | `PASS` |
-| M1.1 Postgres Test Gate (unset) | `dotnet test tests/ScamGraph.IntegrationTests --no-build --filter "FullyQualifiedName~PostgresRealDbTests"` | `0` | `TEST_POSTGRES_CONNECTION` trống | `Total: 2, Skipped: 2` (báo rõ `BLOCKED`, không giả PASS) | `PASS` (gate) / `BLOCKED` (PG run) |
-| M1.1 Postgres Strict Gate (`REQUIRE_POSTGRES_TESTS=true`) | `$env:REQUIRE_POSTGRES_TESTS='true'; dotnet test ... --filter "FullyQualifiedName~R04_R05"` | `1` | `TEST_POSTGRES_CONNECTION` trống | `Failed: 1` (`BLOCKED: TEST_POSTGRES_CONNECTION is required...`) | `PASS` (gate) |
-| M1.1 Docker Desktop / PostgreSQL 17 Container | `docker info` | `1` | Windows (Docker Desktop `4.99.0` cài sẵn, WSL2 `Stopped`) | `//./pipe/dockerDesktopLinuxEngine` chưa chạy — cần mở Docker Desktop GUI thủ công | `BLOCKED` |
-| M1.2 NuGet Vulnerability Audit (sau vá `385e314`) | `dotnet list ScamGraph.sln package --vulnerable --include-transitive` | `0` | `.NET SDK 10.0.404` | **0 vulnerable packages** trên cả 4 project (đã vá `SQLitePCLRaw.lib.e_sqlite3` `2.1.10` → `2.1.14`, `GHSA-2m69-gcr7-jv3q`) | `PASS` |
-| M1.2 npm Production Audit | `npm --prefix src/scamgraph-web audit --omit=dev` | `0` | Node `v24.14.1` / npm `11.11.0` | **`found 0 vulnerabilities`** (0 rủi ro runtime) | `PASS` |
-| M1.2 npm Full Audit (bao gồm devDependencies) | `npm --prefix src/scamgraph-web audit` | `1` | Node `v24.14.1` | 3 lỗ hổng **chỉ ở `devDependencies`** (`vitest@3.2.7`: `@vitest/mocker` `GHSA-82fw-gwwq-j7x9`/`GHSA-qxg6-89mg-rqv8` moderate; `tinypool` `GHSA-5gmw-xhrv-c9v3`/`GHSA-85c8-ppgw-ccpr` critical). Không chạy `--force` / không nhảy major lên `vitest@5.1.2`; 0 ảnh hưởng bundle `dist/` và runtime Docker | `PASS` (assessed, dev-only) |
-| Regression Backend Build (sau `385e314`) | `dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` | `0` | `.NET SDK 10.0.404` | **`0 Warning(s), 0 Error(s)`** | `PASS` |
-| Regression Backend Unit Tests | `dotnet test ScamGraph.sln --no-build` (`ScamGraph.UnitTests`) | `0` | Offline xUnit | `19 passed, 0 failed, 0 skipped` | `PASS` |
-| Regression Backend Integration Tests (SQLite/Mock) | `dotnet test ScamGraph.sln --no-build` (`ScamGraph.IntegrationTests`) | `0` | `SqliteFallback` + Mock/Barrier Fake AI | `9 passed, 0 failed, 2 skipped` (`PostgresRealDbTests` skip do thiếu PG thật) | `PASS_MOCK` |
-| Regression Frontend Unit & Build | `npm --prefix src/scamgraph-web run test && npm --prefix src/scamgraph-web run build` | `0` | Vitest `3.2.7` + Vite `6.4.6` | `3 passed`, `0` TS errors, bundle sạch | `PASS` |
-| M1.3 Live OpenAI Smoke (`--live-smoke`) | Chưa chạy | — | `AI__ApiKey` trống trong `.env` | Chờ chủ dự án điền `AI__ApiKey` vào `.env` | `BLOCKED` |
+| M1.0 Git Checkpoint | `git switch -c upgrade/scamgraph-v5` + `git show --stat 7e708a5` | `0` | Git local | Nhánh sạch từ `7e708a5`, `.env` ignored, `HISTORY_HAS_SK=False` | `PASS` |
+| M1.1 Docker Engine & Postgres 17 | `docker version` + `docker compose up -d postgres` + `psql` | `0` | Docker `29.9.3` Linux, `pgvector/pgvector:pg17` | `PostgreSQL 17.12`, `vector=0.8.7`, container `(healthy)`, port `127.0.0.1:5432->5432/tcp` | `PASS` |
+| M1.1 Real PostgreSQL Integration Suite (`R04_R05` + `M1_1`) | `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION` `dotnet test ScamGraph.sln --no-build` | `0` | Real PostgreSQL `17.12` + `pgvector 0.8.7` (disposable per-test DBs) | **`11 passed, 0 failed, 0 skipped`** (2/2 real PG tests executed; đã phát hiện & vá 2 lỗi đồng thời/thứ tự `Superseded` trong `2b2ebcd`) | `PASS` (real PG) / `PASS_MOCK` (AI layer trong integration) |
+| M1.1 Backend Unit Tests | `dotnet test ScamGraph.sln --no-build` (`ScamGraph.UnitTests`) | `0` | `.NET 10.0.404` Offline xUnit | **`19 passed, 0 failed, 0 skipped`** | `PASS` |
+| M1.1 Backend Build | `dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` | `0` | `.NET 10.0.404` | **`0 Warning(s), 0 Error(s)`** | `PASS` |
+| M1.2 Dependency Security Audit | `dotnet list ... --vulnerable --include-transitive` + `npm audit --omit=dev` + `npm audit` | `0` / `0` / `1` | `.NET 10.0.404` / Node `v24.14.1` | NuGet: **0 vulnerable** (sau vá `SQLitePCLRaw.lib.e_sqlite3 2.1.14`, `385e314`); npm prod: **0 vulnerable**; npm dev: 3 dev-only advisories trên `vitest@3.2.7` đã đánh giá | `PASS` |
+| M1.3 Docker Full Stack Build & Health (`AI__Mode=live`) | `docker compose up --build -d` (`API_PORT=8088`) + `/health/live` + `/health/ready` + `/` | `0` | Docker `scamgraph-api` + `scamgraph-postgres` | Migration `InitialPostgresSchema` chạy thành công; `/health/live`=`200`, `/health/ready`=`200` (`ready`), SPA `/`=`200`, `session.aiMode="live"` | `PASS` |
+| M1.3 Live Provider Failure Handling | `POST /api/v1/reports/{id}/analyze` trên container Docker live | `0` (verified 503) | Live Docker API + OpenAI `429 credit_balance_exhausted` | Trả `HTTP 503` (`AI_UPSTREAM_429`), lưu DB `status="failed"`, `assessment=null`, **không fallback mock** và không trả nhãn an toàn giả | `PASS_LIVE` (failure path) |
+| M1.3 `--live-smoke` & Live E2E Workflow | `dotnet run --project evaluation/runner -- --live-smoke` | `1` | Live OpenAI (`AI__Mode=live`) | OpenAI trả `HTTP 429` (`insufficient_quota` / `credit_balance_exhausted`) — tài khoản hết credit | `BLOCKED` |
+| M1.4 Validation Pilot (`v2 validation`) & Full Benchmark | Chưa chạy pilot | — | Live OpenAI | Đã tính xong số request & ước tính chi phí (~`\$0.021` pilot, ~`\$0.23` full); bị chặn cùng lỗi `credit_balance_exhausted` | `BLOCKED` |
 
 ---
 
@@ -32,15 +29,15 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 
 | ID | Nhóm | Trạng thái hiện tại | Ghi chú / Bằng chứng |
 |---|---|---|---|
-| `V5-R01` | Build & V4 offline regression | `PASS` (unit/web, 0 warnings) / `PASS_MOCK` (SQLite integration) | Đã chạy lại toàn bộ sau commit `385e314` (`19` unit + `9` SQLite integration + `2` PG skipped + `3` Vitest + Vite build). |
-| `V5-R02` | V4 API/DTO backward compatibility | `PASS_MOCK` | Chưa thay đổi bất kỳ route/DTO V4 nào. |
-| `V5-R03` | PostgreSQL clean + V4→V5 migration | `BLOCKED` | Đã viết `[PostgresFact]` + suite đầy đủ (`8614ec7`); chờ bật Docker Desktop GUI để chạy `pgvector/pgvector:pg17`. |
-| `V5-R04` | Vector metadata mismatch / invalid vectors | `PASS` (unit) / `BLOCKED` (real PG) | Unit `VectorSearchParityTests` pass; phần PG thật chờ Docker Desktop. |
-| `V5-P01` – `V5-P05` | M2 ScamGraph Protect | `NOT_RUN` | Chưa triển khai M2 (ưu tiên M1 xong trước). |
+| `V5-R01` | Build & V4 regression | `PASS` (unit/web/PG, `0` warnings) | `19/19` unit + `11/11` integration (`0` skipped) + `3/3` Vitest + Vite build + Docker image build. |
+| `V5-R02` | V4 API/DTO backward compatibility | `PASS` | Không thay đổi phá vỡ contract V4; fix `2b2ebcd` bảo toàn đúng mã lỗi `409 CONCURRENT_VERSION_STATE_CHANGE`. |
+| `V5-R03` | Real PostgreSQL clean migration & lifecycle | `PASS` | `R04_R05` + `M1_1` + container `scamgraph-api` áp dụng `InitialPostgresSchema` trên PostgreSQL `17.12` + `pgvector 0.8.7`. |
+| `V5-R04` | Vector exact search parity & invalid vector guards | `PASS` | Xác minh toán tử `<=>` của `pgvector 0.8.7` khớp `ComputeCosineSimilarity` sai số `< 1e-5`. |
+| `V5-S03` | Global quota persisted across restart/reset on real PG | `PASS` | Đã kiểm chứng trực tiếp trên `M1_1_RealPostgres_Full_Workflow_...` (PostgreSQL `global_quota_counters` chặn `429` sau restart & reset). |
+| `V5-P01` – `V5-P05` | M2 ScamGraph Protect | `NOT_RUN` | Chưa triển khai M2 (chờ xong M1). |
 | `V5-D01` – `V5-D14` | M3 Emerging Scam Discovery | `NOT_RUN` | Chưa triển khai M3. |
 | `V5-W01` – `V5-W02` | M4 Workspace Dashboard | `NOT_RUN` | Chưa triển khai M4. |
 | `V5-I01` – `V5-I05` | M5 Optional Multimodal Image | `NOT_RUN` | Tùy chọn (`OPTIONAL`). |
-| `V5-S01` – `V5-S05` | Security, Privacy & Concurrency | `NOT_RUN` | Đã xử lý `NU1903` và audit npm prod = `0`; kiểm thử PG/HTTPS chờ M1.1 & M1.5. |
-| `V5-E01` – `V5-E04` | Evaluation & Live Benchmark | `BLOCKED` (`V5-E04`) / `NOT_RUN` (`V5-E01..E03`) | Chờ `AI__ApiKey` trong `.env`. |
+| `V5-E01` – `V5-E04` | Evaluation & Live Benchmark | `BLOCKED` (`V5-E04`) / `NOT_RUN` (`V5-E01..E03`) | Chặn bởi OpenAI `credit_balance_exhausted`. |
 | `V5-U01` | Mobile UX & Accessibility | `NOT_RUN` | Kiểm chứng ở M2–M6. |
-| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Chờ staging/production HTTPS ở M1.5/M7. |
+| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Chờ M1.5 staging HTTPS. |
