@@ -51,7 +51,10 @@ public sealed record SingleEvalOutcome(
     int EmbeddingTokens,
     int ProviderCalls,
     bool Failed,
-    string? ErrorCode);
+    string? ErrorCode,
+    bool EmbeddingUsageReported = true,
+    int ActualProviderHttpCalls = 0,
+    int RetryCalls = 0);
 
 public sealed record PricingRatesUsdPerMillion(
     double InputTokens,
@@ -104,7 +107,14 @@ public sealed record BaselineMetricsSummary(
     int ReportPromptTokens,
     int ReportCompletionTokens,
     int ReportEmbeddingTokens,
-    string EstimatedCostPerReportUsd);
+    string EstimatedCostPerReportUsd,
+    int DecidedNonAmbiguousSamples = 0,
+    int DecidedAmbiguousSamples = 0,
+    int AbstainedNonAmbiguousSamples = 0,
+    int AbstainedAmbiguousSamples = 0,
+    string EmbeddingUsageStatus = "not_applicable",
+    int ActualProviderHttpCalls = 0,
+    int RetryCalls = 0);
 
 public static class DatasetIntegrityValidator
 {
@@ -228,6 +238,8 @@ public static class EvaluationMetricsCalculator
         int totalNegUnambig = splitRecords.Count(r => !r.IsAmbiguous && !r.IsScam);
 
         int decided = 0, abstained = 0, errors = 0;
+        int decidedNonAmbig = 0, decidedAmbig = 0;
+        int abstainedNonAmbig = 0, abstainedAmbig = 0;
         int tp = 0, fp = 0, tn = 0, fn = 0;
         int worstCaseFp = 0;
 
@@ -237,15 +249,24 @@ public static class EvaluationMetricsCalculator
         int retrievedNonEmptyEligible = 0;
 
         int emittedQuotes = 0, groundedQuotes = 0, reportsWithGrounded = 0;
-        int providerCalls = 0, promptTokens = 0, completionTokens = 0, reportEmbedTokens = 0;
+        int providerCalls = 0, actualHttpCalls = 0, retryCalls = 0;
+        int promptTokens = 0, completionTokens = 0, reportEmbedTokens = 0;
+        bool anyEmbeddingStep = false, anyEmbeddingUsageMissing = false;
         var completedLatencies = new List<long>();
 
         foreach (var o in outcomes)
         {
             providerCalls += o.ProviderCalls;
+            actualHttpCalls += o.ActualProviderHttpCalls > 0 ? o.ActualProviderHttpCalls : o.ProviderCalls;
+            retryCalls += o.RetryCalls;
             promptTokens += o.PromptTokens;
             completionTokens += o.CompletionTokens;
             reportEmbedTokens += o.EmbeddingTokens;
+            if (o.Baseline is "C" or "D_NO_CARDS" or "D" && !o.Failed)
+            {
+                anyEmbeddingStep = true;
+                if (!o.EmbeddingUsageReported) anyEmbeddingUsageMissing = true;
+            }
 
             if (o.Failed || o.PredictedRisk == "failed")
             {
@@ -266,6 +287,9 @@ public static class EvaluationMetricsCalculator
             if (isAbstain)
             {
                 abstained++;
+                if (o.Record.IsAmbiguous) abstainedAmbig++;
+                else abstainedNonAmbig++;
+
                 if (!o.Record.IsAmbiguous && !o.Record.IsScam)
                 {
                     worstCaseFp++;
@@ -274,8 +298,13 @@ public static class EvaluationMetricsCalculator
             else
             {
                 decided++;
-                if (!o.Record.IsAmbiguous)
+                if (o.Record.IsAmbiguous)
                 {
+                    decidedAmbig++;
+                }
+                else
+                {
+                    decidedNonAmbig++;
                     var predPos = o.PredictedRisk == DomainStates.RiskLevel.Suspicious;
                     if (predPos && o.Record.IsScam) tp++;
                     else if (predPos && !o.Record.IsScam) { fp++; worstCaseFp++; }
@@ -387,6 +416,12 @@ public static class EvaluationMetricsCalculator
             costPerReport = (totalUsd / n).ToString("0.000000");
         }
 
+        var embeddingUsageStatus = !anyEmbeddingStep
+            ? "not_applicable"
+            : anyEmbeddingUsageMissing
+                ? "not_reported"
+                : "reported";
+
         return new BaselineMetricsSummary(
             TotalSamples: n,
             NonAmbiguousSamples: nonAmbiguous,
@@ -433,7 +468,14 @@ public static class EvaluationMetricsCalculator
             ReportPromptTokens: promptTokens,
             ReportCompletionTokens: completionTokens,
             ReportEmbeddingTokens: reportEmbedTokens,
-            EstimatedCostPerReportUsd: costPerReport);
+            EstimatedCostPerReportUsd: costPerReport,
+            DecidedNonAmbiguousSamples: decidedNonAmbig,
+            DecidedAmbiguousSamples: decidedAmbig,
+            AbstainedNonAmbiguousSamples: abstainedNonAmbig,
+            AbstainedAmbiguousSamples: abstainedAmbig,
+            EmbeddingUsageStatus: embeddingUsageStatus,
+            ActualProviderHttpCalls: actualHttpCalls,
+            RetryCalls: retryCalls);
     }
 
     public static (string, string) OrderPair(string a, string b)

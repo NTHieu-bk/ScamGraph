@@ -1,30 +1,45 @@
 # ScamGraph V5 — Release & Gate Checklist (`V5_RELEASE_CHECKLIST.md`)
 
-Updated: `2026-11-28T05:45:18Z` (UTC)  
-Release Readiness Verdict: **`BLOCKED`** (M0 offline baseline verified; M1–M7 pending credentials, PostgreSQL/pgvector, implementation, live benchmark, and public HTTPS hosting).
+Updated: `2026-11-28T10:42:00Z` (UTC)  
+Current Branch: `upgrade/scamgraph-v5`  
+Release Readiness Verdict: **`BLOCKED`** — **M1 (`M1.0`–`M1.4` + Task 0)** và **M2 (*ScamGraph Protect* text-first)** đều đã đạt **`PASS` / `PASS_LIVE`** (theo ngoại lệ trình tự do chủ dự án phê duyệt chạy M2 trước M1.5); **`G1`** vẫn giữ nguyên **`BLOCKED`** duy nhất vì **`M1.5` (Staging HTTPS công khai & External E2E)** chưa triển khai lên cloud công khai.
 
 > Giữ nguyên lịch sử V4 trong [`docs/RELEASE_CHECKLIST.md`](./RELEASE_CHECKLIST.md).
 
 ---
 
-## 1. V5 Release Gates (`G0` – `G7`)
+## 1. M1 Sub-Milestones Status
 
-| Gate | Scope | Mapping V4 | Trạng thái | Bằng chứng / Blocker hiện tại |
-|---|---|---|---|---|
-| **G0** | M0 Inventory, baseline commands, diff plan | `R0` | `PASS` (Chờ owner duyệt để sang M1/M2) | `IMPLEMENT_V5.md`, `docs/V5_IMPLEMENTATION_PLAN.md`, `docs/V5_TEST_REPORT.md`, `docs/V5_IMPLEMENTATION_LOG.md`; `.NET 10.0.404` + Node `v24.14.1` build/test offline sạch. |
-| **G1** | M1 Live OpenAI + PostgreSQL thật + Staging HTTPS + V4 Eval live | `R1`, `R2`, `R3`, `R4` | `BLOCKED` | Thiếu `AI__ApiKey` trong `.env`, thiếu PostgreSQL 17 + `pgvector` thật (Docker Desktop chưa cài/chạy hoặc DB cloud), và chưa có host HTTPS được duyệt. |
-| **G2** | M2 ScamGraph Protect (text-first) + V4 regression | — | `NOT_RUN` | Chưa triển khai M2. |
-| **G3** | M3 Emerging Scam Discovery + atomic draft + PG races | — | `NOT_RUN` | Chưa triển khai M3. |
-| **G4** | M4 Fraud Intelligence Workspace dashboard | — | `NOT_RUN` | Chưa triển khai M4. |
-| **G5** | M5 Optional Multimodal Image input | — | `OPTIONAL / NOT_RUN` | Có thể `DEFERRED` nếu không đủ thời gian hoặc chưa vượt privacy/live checks. |
-| **G6** | M6 Frozen live evaluation, security, accessibility, E2E | `R3` | `NOT_RUN` | Phụ thuộc M1–M4 và live credentials. |
-| **G7** | M7 Public HTTPS release, clean source ZIP, PDF/Slide/Video, owner sign-off | `R4`, `R5` | `BLOCKED` | Phụ thuộc G1, G2, G3, G4, G6. |
+| Sub-Milestone | Scope | Trạng thái | Bằng chứng / Ghi chú |
+|---|---|---|---|
+| **M1.0** | Git checkpoint (`upgrade/scamgraph-v5`, clean `.env`) | `PASS` | Nhánh từ `7e708a5`; `REAL_SECRET_IN_HISTORY=False`; `.env` ignored. |
+| **M1.1 + Task 6** | Docker & PostgreSQL 17 + `pgvector` + V1→V2 race closure | `PASS` | Commits `8614ec7`, `2b2ebcd`, `eec09ec`: `PostgreSQL 17.12`, `vector=0.8.7`, `21/21` unit + `12/12` integration (`0` skipped). |
+| **M1.2** | Dependency Security Audit | `PASS` | Commit `385e314`: **0 NuGet vulnerabilities**, `0 Warning(s)`, `npm audit --omit=dev` = **0 runtime vulnerabilities**. |
+| **M1.3** | Live AI Foundation (`AI__Mode=live`, `--live-smoke`, full E2E, Gemini errors) | **`PASS_LIVE`** | `gemini-3.5-flash-lite` + `gemini-embedding-001` (`1536` dims): `live-smoke-20261128-063814.json`, 10-step Docker live E2E, Gemini error contracts & live `404` check. |
+| **M1.4** | Full V4 Live Benchmark (`V2` & `V1`, validation → freeze → held-out test) | **`PASS_LIVE`** | 4 lượt chạy `ALL` hoàn tất `0` lỗi (`$0.00`), đối chứng đầy đủ tại [`docs/V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md). |
+| **M1.5** | Staging HTTPS Deployment Prep & External E2E | `BLOCKED` (Doc Prep `PASS`) | Đã hoàn tất tài liệu chuẩn bị [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md) (không bật billing/cloud); chờ chủ dự án chọn hosting để deploy HTTPS & chạy External E2E. |
+| **M2** | ScamGraph Protect (text-first, mobile-first, feature flags) | **`PASS` / `PASS_LIVE`** | `21/21` unit + `13/13` integration (real PG + `T22`), `9/9` Vitest, `3/3` Playwright E2E (`scamgraph-v4` + `scamgraph-v5`), live Docker/Gemini `/protect` smoke & screenshots (`docs/screenshots/`). |
 
 ---
 
-## 2. Hành động Chủ dự án cần làm để mở khóa M1 (`G1`)
+## 2. V5 Release Gates (`G0` – `G7`)
 
-- [ ] Mở tệp `.env` (đã được tạo cục bộ và nằm trong `.gitignore`) và điền `AI__ApiKey=<OPENAI_API_KEY>`.
-- [ ] Cung cấp môi trường PostgreSQL 17 + `pgvector` (cài/bật **Docker Desktop** trên Windows, hoặc cấp connection string tới database test riêng trên cloud có `pgvector`).
-- [ ] Chọn và phê duyệt nền tảng hosting HTTPS (ví dụ: Railway, Render, Fly.io, hoặc VPS + Caddy/Nginx) cho staging/public deployment.
-- [ ] Xác nhận có tạo nhánh Git `upgrade/scamgraph-v5` và thứ tự triển khai tiếp theo (M1 ngay, hay làm song song M2 offline trước).
+| Gate | Scope | Mapping V4 | Trạng thái | Bằng chứng / Blocker hiện tại |
+|---|---|---|---|---|
+| **G0** | M0 Inventory, baseline commands, diff plan | `R0` | `PASS` | Owner phê duyệt (`7e708a5`). |
+| **G1** | M1 Live AI + PostgreSQL + V4 Eval + Staging HTTPS | `R1`, `R2`, `R3`, `R4` | `BLOCKED` | **R1, R2, R3: `PASS_LIVE`** (PostgreSQL 17 thật + Live Gemini + Full Benchmark V1/V2). **R4 (Staging HTTPS & External E2E): `NOT_RUN`** — kế hoạch tại [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md). |
+| **G2** | M2 ScamGraph Protect (text-first) + V4 regression | — | **`PASS`** | Triển khai & kiểm thử hoàn tất theo phê duyệt ngoại lệ trình tự trước M1.5; toàn bộ unit, PG integration, Playwright V4/V5 (`3/3`) và live Gemini smoke đều đạt. |
+| **G3** | M3 Emerging Scam Discovery + atomic draft + PG races | — | `NOT_RUN` | Chưa triển khai (đợi review M2). |
+| **G4** | M4 Fraud Intelligence Workspace dashboard | — | `NOT_RUN` | Chưa triển khai. |
+| **G5** | M5 Optional Multimodal Image input | — | `OPTIONAL / NOT_RUN` | Tùy chọn. |
+| **G6** | M6 V5 Evaluation, security, accessibility, E2E | `R3` | `NOT_RUN` | Phụ thuộc M3–M4. |
+| **G7** | M7 Public HTTPS release, clean source ZIP, PDF/Slide/Video, owner sign-off | `R4`, `R5` | `BLOCKED` | Phụ thuộc G1, G3, G4, G6. |
+
+---
+
+## 3. Quyết định Chủ dự án cần chốt bước tiếp theo
+
+- [ ] **Review & chấp thuận kết quả M2 (*ScamGraph Protect* text-first)** kèm ảnh chụp màn hình desktop/mobile/live trong `docs/screenshots/`.
+- [ ] **Chọn bước tiếp theo:**
+  1. **M3 (*Emerging Scam Discovery*):** Triển khai backend clustering, schema migration `AddDiscoveryCandidates`, và UI `/discovery`, **hoặc**
+  2. **M1.5 (Staging HTTPS):** Chọn phương án hosting trong [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md) để deploy HTTPS và đóng Gate **`G1`**.

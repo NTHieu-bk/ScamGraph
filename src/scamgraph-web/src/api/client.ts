@@ -131,26 +131,39 @@ export const apiClient = {
     return res;
   },
 
-  async submitReport(text: string, idempotencyKey: string): Promise<SubmitReportResponse> {
+  async submitReport(
+    text: string,
+    idempotencyKey: string,
+    signal?: AbortSignal
+  ): Promise<SubmitReportResponse> {
     return request<SubmitReportResponse>('/reports', {
       method: 'POST',
       idempotencyKey,
       body: JSON.stringify({ text }),
+      signal,
     });
   },
 
-  async analyzeReport<T = ReporterReportDetail | AnalystReportDetail>(reportId: string): Promise<T> {
-    return request<T>(`/reports/${reportId}/analyze`, { method: 'POST', body: '{}' });
+  async analyzeReport<T = ReporterReportDetail | AnalystReportDetail>(
+    reportId: string,
+    signal?: AbortSignal
+  ): Promise<T> {
+    return request<T>(`/reports/${reportId}/analyze`, { method: 'POST', body: '{}', signal });
   },
 
-  async listReports(status?: string, page = 1, pageSize = 20): Promise<PagedResponse<ReportListItem>> {
+  async listReports(
+    status?: string,
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal
+  ): Promise<PagedResponse<ReportListItem>> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (status) params.set('status', status);
-    return request<PagedResponse<ReportListItem>>(`/reports?${params.toString()}`);
+    return request<PagedResponse<ReportListItem>>(`/reports?${params.toString()}`, { signal });
   },
 
-  async getReportReporter(reportId: string): Promise<ReporterReportDetail> {
-    return request<ReporterReportDetail>(`/reports/${reportId}`);
+  async getReportReporter(reportId: string, signal?: AbortSignal): Promise<ReporterReportDetail> {
+    return request<ReporterReportDetail>(`/reports/${reportId}`, { signal });
   },
 
   async getReportAnalyst(reportId: string): Promise<AnalystReportDetail> {

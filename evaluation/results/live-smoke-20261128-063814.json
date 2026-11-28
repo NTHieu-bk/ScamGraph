@@ -1,0 +1,48 @@
+{
+  "timestampUtc": "2026-11-28T06:38:14.5152778+00:00",
+  "provider": "Gemini",
+  "chatModel": "gemini-3.5-flash-lite",
+  "embeddingModel": "gemini-embedding-001",
+  "status": "PASS_LIVE",
+  "operations": [
+    {
+      "operation": "extract",
+      "model": "gemini-3.5-flash-lite",
+      "latencyMs": 1853,
+      "promptTokens": 217,
+      "completionTokens": 166,
+      "groundedIndicators": 1
+    },
+    {
+      "operation": "report_embed",
+      "model": "gemini-embedding-001",
+      "latencyMs": 441,
+      "promptTokens": null,
+      "dimension": 1536,
+      "l2Norm": 0.701467
+    },
+    {
+      "operation": "pattern_draft",
+      "model": "gemini-3.5-flash-lite",
+      "latencyMs": 1927,
+      "promptTokens": 723,
+      "completionTokens": 367
+    },
+    {
+      "operation": "approval_embed",
+      "model": "gemini-embedding-001",
+      "latencyMs": 612,
+      "promptTokens": null,
+      "dimension": 1536
+    },
+    {
+      "operation": "rag_assess",
+      "model": "gemini-3.5-flash-lite",
+      "latencyMs": 2204,
+      "promptTokens": 2030,
+      "completionTokens": 455,
+      "riskLevel": "suspicious",
+      "citedCount": 1
+    }
+  ]
+}

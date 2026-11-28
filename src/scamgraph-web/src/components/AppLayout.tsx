@@ -18,6 +18,7 @@ import {
   Typography,
 } from '@mui/material';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import ManageSearchRoundedIcon from '@mui/icons-material/ManageSearchRounded';
@@ -43,7 +44,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     setActionError(null);
     try {
       await switchRole(nextRole);
-      if (nextRole === 'reporter' && location.pathname !== '/report') {
+      if (nextRole === 'reporter' && location.pathname !== '/report' && location.pathname !== '/protect') {
         navigate('/report');
       }
     } catch (err) {
@@ -67,10 +68,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const protectEnabled = session?.features?.protectEnabled ?? true;
   const navItems = [
+    ...(protectEnabled
+      ? [{ to: '/protect', label: 'Kiểm tra trước giao dịch', icon: <VerifiedUserOutlinedIcon fontSize="small" /> }]
+      : []),
     { to: '/report', label: 'Tiếp nhận báo cáo', icon: <AssignmentOutlinedIcon fontSize="small" /> },
-    { to: '/investigation', label: 'Không gian điều tra', icon: <ManageSearchRoundedIcon fontSize="small" /> },
-    { to: '/patterns', label: 'Tri thức Pattern Card', icon: <StyleOutlinedIcon fontSize="small" /> },
+    ...(session?.role === 'analyst'
+      ? [
+          { to: '/investigation', label: 'Không gian điều tra', icon: <ManageSearchRoundedIcon fontSize="small" /> },
+          { to: '/patterns', label: 'Tri thức Pattern Card', icon: <StyleOutlinedIcon fontSize="small" /> },
+        ]
+      : []),
   ];
 
   return (
@@ -97,15 +106,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <ShieldOutlinedIcon sx={{ color: '#1D4ED8', fontSize: 24 }} />
                 <Box>
                   <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2, color: '#0F172A' }}>
-                    ScamGraph V4
+                    ScamGraph V5
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#475569', display: 'block' }}>
-                    Adaptive Fraud Intelligence Workspace
+                    Adaptive AI Fraud Intelligence & Prevention
                   </Typography>
                 </Box>
               </Stack>
 
-              <Stack direction="row" spacing={0.5} component="nav" aria-label="Điều hướng chính">
+              <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap component="nav" aria-label="Điều hướng chính">
                 {navItems.map((item) => {
                   const active = location.pathname.startsWith(item.to);
                   return (

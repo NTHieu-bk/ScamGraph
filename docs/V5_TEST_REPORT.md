@@ -1,26 +1,37 @@
 # ScamGraph V5 — Test & Verification Report (`V5_TEST_REPORT.md`)
 
-Updated: `2026-11-28T05:45:18Z` (UTC)  
-Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (`main` + uncommitted M0 docs)  
+Updated: `2026-11-28T10:09:00Z` (UTC)  
+Branch: `upgrade/scamgraph-v5` (commit `eec09ec`+)  
 Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL`, `DEFERRED`
 
-> Lưu ý trung thực: Không chỉnh sửa lịch sử kiểm thử V4 trong [`docs/TEST_REPORT.md`](./TEST_REPORT.md). Mọi bài kiểm thử bỏ qua do thiếu môi trường PostgreSQL thật hoặc `AI__ApiKey` đều được ghi rõ `BLOCKED`, tuyệt đối không tính là `PASS`.
+> Lưu ý trung thực: Không chỉnh sửa lịch sử kiểm thử V4 trong [`docs/TEST_REPORT.md`](./TEST_REPORT.md). Chi tiết đối chứng đầy đủ nằm tại [`docs/V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md).
 
 ---
 
-## 1. M0 Baseline Verification Runs (`2026-11-28`)
+## 1. Kết quả Kiểm thử M1.0 – M1.4 & Task 6 (`2026-11-28`)
 
 | Hạng mục | Lệnh thực thi | Exit Code | Môi trường | Kết quả thực tế | Trạng thái |
 |---|---|---|---|---|---|
-| .NET 10 Restore & Build | `dotnet restore ScamGraph.sln && dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` | `0` | Windows, `.NET SDK 10.0.404` | `0 Error(s), 4 Warning(s)` (`NU1903` trên `SQLitePCLRaw.lib.e_sqlite3 2.1.10`) | `PASS` |
-| Backend Unit Tests | `dotnet test ScamGraph.sln --no-build --logger "console;verbosity=normal"` (`ScamGraph.UnitTests`) | `0` | Offline xUnit / Fake HTTP | `19 passed, 0 failed, 0 skipped` (`5.69s`) | `PASS` |
-| Backend Integration Tests (SQLite/Mock) | `ScamGraph.IntegrationTests` (9 suites: `ScamGraphAcceptanceIntegrationTests` + `QuotaPrivacyAndConcurrencyTests`) | `0` | `SqliteFallback` + Mock/Fake Barrier AI | `9 passed, 0 failed` (`7.88s` tổng suite) | `PASS_MOCK` |
-| Backend Real PostgreSQL Tests | `PostgresRealDbTests.R04_R05_Postgres_Migration_Constraints_And_Exact_Pgvector_Cosine_Parity` | `0` (no-op) | `TEST_POSTGRES_CONNECTION` chưa đặt | Thoát sớm do chưa có PostgreSQL thật — **không tính là PASS** | `BLOCKED` |
-| Frontend Install & Unit Tests | `npm --prefix src/scamgraph-web ci && npm --prefix src/scamgraph-web run test` | `0` | Node `v24.14.1`, Vitest `3.2.7` | `3 passed, 0 failed` (`StatusBadges.test.tsx`); `npm audit` báo 3 vulnerabilities (1 moderate, 2 critical) | `PASS` |
-| Frontend Production Build | `npm --prefix src/scamgraph-web run build` | `0` | `tsc -b && vite build` (`Vite 6.4.6`) | `0` TS errors; build sạch `dist/` (`11.53s`) | `PASS` |
-| Docker Compose Config | `docker compose config -q` | `0` | Local Docker Compose CLI | Cú pháp hợp lệ | `PASS` |
-| Docker Engine / PostgreSQL Container | `docker info` | `1` | Windows (Docker Desktop chưa cài/chạy) | `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified` | `BLOCKED` |
-| Live OpenAI Smoke (`--live-smoke`) | Chưa chạy | — | `AI__ApiKey` trống trong `.env` | Chờ chủ dự án cấp `AI__ApiKey` | `BLOCKED` |
+| M1.0 Git Checkpoint | `git switch -c upgrade/scamgraph-v5` | `0` | Git local | Nhánh sạch từ `7e708a5`, `.env` ignored, `REAL_SECRET_IN_HISTORY=False` | `PASS` |
+| M1.1 + Task 6 Full Regression (Real PG 17 + `pgvector`) | `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION` `dotnet test ScamGraph.sln --no-build` | `0` | `.NET 10.0.404`, Docker `29.9.3`, `PostgreSQL 17.12`, `vector=0.8.7` | **`21/21` unit + `12/12` integration (`0` failed, `0` skipped)**; bao gồm cả 3 suite PostgreSQL thật (`R04_R05`, `M1_1`, `M1_4` V1→V2 supersede/RAG/race matrix), narrow SQLite error codes (`2067`/`1555`), metric accounting & Gemini adapter contract tests | `PASS` |
+| M1.2 Dependency Security Audit | `dotnet list ... --vulnerable --include-transitive` + `npm audit --omit=dev` | `0` | `.NET 10.0.404` / Node `v24.14.1` | NuGet: **0 vulnerable** (`385e314`, `0 Warning(s)`); npm prod: **0 vulnerable**; npm dev: 3 dev-only advisories (`vitest@3.2.7`) đã đánh giá | `PASS` |
+| M1.3 Live Smoke + Full E2E + Gemini Failure | `--live-smoke` + 10-step Docker live E2E + Gemini `404` live check | `0` | Docker live stack (`127.0.0.1:8088`, PG `17.12`, Gemini `gemini-3.5-flash-lite` + `gemini-embedding-001`) | `live-smoke-20261128-063814.json` (5/5 ops), 10/10 E2E steps, hard neg `no_clear_indicators`, insufficient info `insufficient_information`, live Gemini `404` → `AI_UPSTREAM_404` (`503`) | `PASS_LIVE` |
+| M1.4 Validation `V2` (`ALL`) | `--dataset v2 --baseline ALL --split validation --ai-mode live` | `0` | Live Gemini Free Tier (`$0.00`) | `0` errors (`5` retries); `A` F1=`N/A`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`; `D` PatR@5=`1.0000` (`run-20261128-065500-v2-all-validation-live`) | `PASS_LIVE` |
+| M1.4 Validation `V1` (`ALL`) | `--dataset v1 --baseline ALL --split validation --ai-mode live` (+ `--resume-dir`) | `0` | Live Gemini Free Tier (`$0.00`) | `0` errors; `A` DecF1=`0.8500`, FPR=`0.7500`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`, PatR@5=`1.0000`, Quote=`1.0000` (`run-20261128-065859-v1-all-validation-live`) | `PASS_LIVE` |
+| M1.4 Held-Out Test `V2` (`ALL`, `--frozen-config`) | `--dataset v2 --baseline ALL --split test --ai-mode live --frozen-config ...` | `0` | Live Gemini Free Tier (`$0.00`) | `0` errors, **`0` retries**; `A` DecF1=`0.2500`, FPR=`0.2500`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`; `D` PatR@5=`1.0000` (`run-20261128-092634-v2-all-test-live`) | `PASS_LIVE` |
+| M1.4 Held-Out Test `V1` (`ALL`, `--frozen-config`) | `--dataset v1 --baseline ALL --split test --ai-mode live --frozen-config ...` | `0` | Live Gemini Free Tier (`$0.00`) | `0` errors, **`0` retries**; `A` DecF1=`0.8387`, FPR=`0.5000`; `B` `1.0000`; `C` `1.0000` (PatR@5=`0.9667`); `D_NO_CARDS` DecF1=`1.0000`/PessF1=`0.9831`; `D` DecF1=`0.9836`/PessF1=`0.9836`/FPR=`0.0833`/PatR@5=`1.0000`/Quote=`1.0000` (`run-20261128-093502-v1-all-test-live`) | `PASS_LIVE` |
+
+---
+
+## 1B. Kết quả Kiểm thử Task 0 & M2 (`ScamGraph Protect` Text-First, `2026-11-28`)
+
+| Hạng mục | Lệnh thực thi | Exit Code | Môi trường | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| Task 0 Docker Compose Defaults | `docker compose config -q` | `0` | Local CLI | Gemini Free Tier defaults hợp lệ trong `.env.example`, `docker-compose.yml`, `appsettings.json`, `README.md` (`d0ce716`) | `PASS` |
+| Backend Build + Real PG Regression (`+ T22`) | `dotnet build ScamGraph.sln` + `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln --no-build` | `0` | `.NET 10.0.404`, PG `17.12`, `vector=0.8.7` | **`0 Warning(s), 0 Error(s)`**; **`21/21` unit + `13/13` integration (`0` failed, `0` skipped)**; `T22` xác minh `Features` on/off & ẩn `extraction`/`entities`/`similarity`/`patternId`/`versionId` khỏi Reporter | `PASS` |
+| Frontend Unit Tests & TS Build | `npm --prefix src/scamgraph-web run test && npm --prefix src/scamgraph-web run build` | `0` | Vitest `3.2.7`, Vite `6.4.6`, `tsc -b` | **`9/9` passed** (`StatusBadges` 3 + `ProtectPage` 6: consent gate, >4000 chars, suspicious UI + no `%`, hard negative, failed retry, 429/reset abort); `tsc -b && vite build` `0` errors | `PASS` |
+| Playwright E2E (`V4` + `V5` Desktop & Mobile) | `npm --prefix src/scamgraph-web run test:e2e` (built SPA trên `127.0.0.1:5095`) | `0` | Headless MS Edge (`AI__Mode=mock`) | **`3/3` passed (`5.6s`)**: `scamgraph-v4.spec.ts` (`3.6s`), `scamgraph-v5.spec.ts` desktop (`3.9s`: `/protect`, Pattern Card loop, hard negative, reset) & mobile `390x844` (`757ms`: `overflow <= 2`, `insufficient_information` + `suspicious`); screenshots trong `docs/screenshots/` | `PASS_MOCK` |
+| Live Docker + Gemini `/protect` Smoke | `docker compose up --build -d api` (`API_PORT=8088`) + 2-call Playwright live check + HTTP session check | `0` | PG `17.12` + `gemini-3.5-flash-lite` + `gemini-embedding-001` | `/health/live=200`, `/health/ready=200`, `session.aiMode="live"`, `features.protectEnabled=true` (`M3-M5=false`); 2 kịch bản live (`suspicious` + hard negative `no_clear_indicators`), `leakedFields=[]`, screenshot [`v5-protect-live-gemini.png`](./screenshots/v5-protect-live-gemini.png) | `PASS_LIVE` |
 
 ---
 
@@ -28,15 +39,14 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 
 | ID | Nhóm | Trạng thái hiện tại | Ghi chú / Bằng chứng |
 |---|---|---|---|
-| `V5-R01` | Build & V4 offline regression | `PASS` (unit/web) / `PASS_MOCK` (SQLite integration) | Đã chạy sạch sau khi cài `.NET 10.0.404` (`19` unit + `9` SQLite integration + `3` Vitest + Vite build). |
-| `V5-R02` | V4 API/DTO backward compatibility | `PASS_MOCK` | Chưa có thay đổi mã nguồn V4 ở M0; tái kiểm định sau mỗi milestone. |
-| `V5-R03` | PostgreSQL clean + V4→V5 migration | `BLOCKED` | Chờ PostgreSQL 17 + `pgvector` thật (`TEST_POSTGRES_CONNECTION`). |
-| `V5-R04` | Vector metadata mismatch / invalid vectors | `PASS` (unit) / `BLOCKED` (real PG) | Unit `VectorSearchParityTests` pass; phần PG thật chờ `M1`. |
-| `V5-P01` – `V5-P05` | M2 ScamGraph Protect | `NOT_RUN` | Chưa triển khai M2. |
-| `V5-D01` – `V5-D14` | M3 Emerging Scam Discovery | `NOT_RUN` | Chưa triển khai M3. |
-| `V5-W01` – `V5-W02` | M4 Workspace Dashboard | `NOT_RUN` | Chưa triển khai M4. |
-| `V5-I01` – `V5-I05` | M5 Optional Multimodal Image | `NOT_RUN` | Tùy chọn (`OPTIONAL`); chỉ chạy nếu bật M5. |
-| `V5-S01` – `V5-S05` | Security, Privacy & Concurrency | `NOT_RUN` | Đánh giá xuyên suốt M1–M6 (`V5-S03`/`V5-S05` cần PG thật & HTTPS). |
-| `V5-E01` – `V5-E04` | Evaluation & Live Benchmark | `BLOCKED` (`V5-E04`) / `NOT_RUN` (`V5-E01..E03`) | Chờ `AI__ApiKey` cho live `A/B/C/D_NO_CARDS/D`. |
-| `V5-U01` | Mobile UX & Accessibility | `NOT_RUN` | Kiểm chứng ở M2–M6. |
-| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Chờ staging/production HTTPS ở M1/M7. |
+| `V5-R01` | Build & V4 regression | `PASS` (`0` warnings) | `21/21` unit + `13/13` integration (`0` skipped) + `9/9` Vitest + `3/3` Playwright E2E (`scamgraph-v4.spec.ts` PASS) + Docker build. |
+| `V5-R02` | V4 API/DTO backward compatibility | `PASS` | `SessionInfo.Features` mang tính bổ sung (`nullable`), toàn bộ endpoint & luồng `/report`/`/investigation`/`/patterns` giữ nguyên 100%. |
+| `V5-R03` | Real PostgreSQL migration, V1→V2 supersede & race matrix | `PASS` | `R04_R05`, `M1_1`, `M1_4` trên PostgreSQL `17.12` + `pgvector 0.8.7`. |
+| `V5-R04` | Vector exact search parity & invalid vector guards | `PASS` | `pgvector 0.8.7` `<=>` sai số `< 1e-5`. |
+| `V5-S03` | Global quota persisted across restart/reset on real PG | `PASS` | Xác minh trực tiếp trên `M1_1`. |
+| `V5-E01` – `V5-E04` | Frozen config enforcement, paired ablation & live `A/B/C/D_NO_CARDS/D` | **`PASS_LIVE`** | Hoàn tất 4 lượt chạy chính thức (`V2/V1` val & test) với `--frozen-config`, báo cáo tại [`docs/V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md). |
+| `V5-P01` – `V5-P05` | M2 ScamGraph Protect (feature flags, Reporter projection privacy, 4 outcomes, abort/reset, mobile + a11y + live Gemini) | **`PASS` / `PASS_LIVE`** | `T22` PG/API (`Features` + zero analyst-field leaks), `6/6` `ProtectPage.test.tsx`, `2/2` `scamgraph-v5.spec.ts` (`390x844` overflow `<=2`), và live Gemini 2-case smoke (`PASS_LIVE`). |
+| `V5-D01` – `V5-D14` | M3 Emerging Scam Discovery | `NOT_RUN` | Chưa triển khai. |
+| `V5-W01` – `V5-W02` | M4 Workspace Dashboard | `NOT_RUN` | Chưa triển khai. |
+| `V5-I01` – `V5-I05` | M5 Optional Multimodal Image | `NOT_RUN` | Tùy chọn (`OPTIONAL`). |
+| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Chờ M1.5 staging HTTPS. |

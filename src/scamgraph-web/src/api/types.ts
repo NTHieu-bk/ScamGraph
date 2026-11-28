@@ -15,6 +15,13 @@ export interface ApiProblem {
   traceId?: string;
 }
 
+export interface FeatureCapabilities {
+  protectEnabled: boolean;
+  discoveryEnabled: boolean;
+  dashboardEnabled: boolean;
+  imageInputEnabled: boolean;
+}
+
 export interface SessionInfo {
   sessionId: string;
   workspaceId: string;
@@ -25,6 +32,7 @@ export interface SessionInfo {
   aiMode: string;
   expiresAt: string;
   csrfToken: string;
+  features?: FeatureCapabilities | null;
 }
 
 export interface SubmitReportResponse {

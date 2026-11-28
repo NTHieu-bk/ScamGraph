@@ -384,9 +384,17 @@ public sealed class PatternLifecycleService(
         var recheckedSources = await LoadVerifiedSourceInputsAsync(workspaceId, sourceIds, ct);
         validatedContent = ValidateAndNormalizePatternContent(validatedContent, recheckedSources);
 
-        var card = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var card = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (card is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         var version = await db.PatternVersions
             .FirstOrDefaultAsync(v => v.WorkspaceId == workspaceId && v.PatternId == patternId && v.Id == versionId, ct)
@@ -401,17 +409,21 @@ public sealed class PatternLifecycleService(
 
         var now = DateTimeOffset.UtcNow;
 
-        // Supersede previous active version if present
+        // Supersede previous active version and flush first inside the same transaction
+        // so the filtered unique index (WorkspaceId, PatternId) WHERE State='approved' is never violated by EF batch ordering.
         var prevApproved = await db.PatternVersions
             .Where(v => v.WorkspaceId == workspaceId && v.PatternId == patternId && v.State == DomainStates.VersionState.Approved)
             .ToListAsync(ct);
-        foreach (var prev in prevApproved)
+        if (prevApproved.Count > 0)
         {
-            prev.State = DomainStates.VersionState.Superseded;
-            prev.RevisionToken = SessionCookieHelper.GenerateOpaqueToken();
+            foreach (var prev in prevApproved)
+            {
+                prev.State = DomainStates.VersionState.Superseded;
+                prev.RevisionToken = SessionCookieHelper.GenerateOpaqueToken();
+            }
+            await db.SaveChangesAsync(ct);
         }
 
-        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
         db.PatternVectors.Add(new PatternVectorEntity
         {
             WorkspaceId = workspaceId,
@@ -451,7 +463,18 @@ public sealed class PatternLifecycleService(
             CreatedAt = now
         });
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            throw new ApiProblemException(
+                409,
+                "CONCURRENT_VERSION_STATE_CHANGE",
+                "Xung đột phê duyệt đồng thời",
+                "Phiên bản nháp vừa được xử lý bởi một yêu cầu khác.");
+        }
         await tx.CommitAsync(ct);
 
         return await GetPatternDetailAsync(patternId, ct);
@@ -473,9 +496,18 @@ public sealed class PatternLifecycleService(
         }
         var reason = redactionService.SanitizeAuditReason(rawReason);
 
-        var card = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var card = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (card is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         var version = await db.PatternVersions
             .FirstOrDefaultAsync(v => v.WorkspaceId == workspaceId && v.PatternId == patternId && v.Id == versionId, ct)
@@ -509,6 +541,7 @@ public sealed class PatternLifecycleService(
         });
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return await GetPatternDetailAsync(patternId, ct);
     }
 
@@ -665,10 +698,17 @@ public sealed class PatternLifecycleService(
         var reason = redactionService.SanitizeAuditReason(rawReason);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        var card = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var card = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (card is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         if (card.ActiveVersionId is null || card.ActiveVersionId.Value != request.ActiveVersionId)
         {
@@ -855,5 +895,23 @@ public sealed class PatternLifecycleService(
             .Distinct(StringComparer.Ordinal)
             .Take(maxItems)
             .ToList();
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex)
+    {
+        if (ex.InnerException is Npgsql.PostgresException pgEx && pgEx.SqlState == "23505")
+        {
+            return pgEx.ConstraintName is "PK_pattern_vectors" or "IX_pattern_versions_WorkspaceId_PatternId"
+                   || pgEx.TableName is "pattern_vectors" or "pattern_versions";
+        }
+
+        if (ex.InnerException is Microsoft.Data.Sqlite.SqliteException sqEx
+            && sqEx.SqliteErrorCode == 19
+            && sqEx.SqliteExtendedErrorCode is 2067 or 1555)
+        {
+            return true;
+        }
+
+        return false;
     }
 }

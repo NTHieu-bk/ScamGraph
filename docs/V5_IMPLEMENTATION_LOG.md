@@ -48,3 +48,189 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   4. Approve creating branch `upgrade/scamgraph-v5` and confirm next milestone (`M1` vs offline `M2` while waiting for infra).
 - **Rollback strategy:** No source code or DB schema modified; rollback is removing untracked M0 docs if undesired.
 - **Next milestone recommendation (do not execute yet):** Proceed to **M1 (V4 Live Foundation + Real PostgreSQL + V4 Live Benchmark + Staging HTTPS)** once owner supplies `AI__ApiKey` and PostgreSQL `pgvector`; or, if infra is temporarily pending, request explicit owner approval to implement **M2 (ScamGraph Protect text-first)** offline with feature flag `Features__ProtectEnabled`.
+
+---
+
+## Milestone M1.0 — Git Checkpoint
+- **Status:** `PASS`
+- **Baseline commit / current commit:** `54f4a1c4` (`main` V4) → `7e708a5` (M0 docs committed on `main` by owner) → branch `upgrade/scamgraph-v5` created at `7e708a5`
+- **Scope completed:** Created `upgrade/scamgraph-v5` without modifying `main`, reset, or force push; verified `7e708a5` contains only the 5 M0/V5 docs (`IMPLEMENT_V5.md`, `docs/V5_*.md`) and `.env` is excluded by `.gitignore`.
+- **Commands executed:** `git switch -c upgrade/scamgraph-v5`, `git log -n 3 --stat --oneline`, `git status -sb`.
+- **Blockers:** None.
+
+---
+
+## Milestone M1.1 (Part 1 — Hardening & Test Gate) — Docker & Real PostgreSQL Foundation
+- **Status:** `BLOCKED` (Code/config prep complete at `8614ec7`; execution against real PostgreSQL 17 + `pgvector` blocked pending manual Docker Desktop GUI start)
+- **Baseline commit / current commit:** `7e708a5` → `8614ec7` (`upgrade/scamgraph-v5`)
+- **Scope completed / explicitly deferred:**
+  - Completed:
+    - Verified Windows environment: `VirtualizationFirmwareEnabled = True`, WSL 2 default version `2` (`Ubuntu` and `docker-desktop` distros present, currently `Stopped`), Docker Desktop `4.99.0` installed at `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.
+    - Restricted PostgreSQL local port binding in `docker-compose.yml` from `5432:5432` to `127.0.0.1:5432:5432`.
+    - Added `POSTGRES_PASSWORD=CHANGE_ME_STRONG_LOCAL_PASSWORD` placeholder to `.env.example` and generated a unique 24-char strong password in local untracked `.env`.
+    - Implemented `[PostgresFact]` test gate in `tests/ScamGraph.IntegrationTests/PostgresRealDbTests.cs`: skips explicitly with `BLOCKED` message when `TEST_POSTGRES_CONNECTION` is unset (never falsely reports `PASS`), and fails hard (`Assert.Fail`, exit `1`) when `REQUIRE_POSTGRES_TESTS=true`.
+    - Added `M1_1_RealPostgres_Full_Workflow_Isolation_Quota_Reset_Lifecycle_And_Concurrency` covering migration, `pg_extension = vector`, `pgvector` cosine parity, workspace isolation, CSRF/role checks, pattern draft→approve→RAG→revoke lifecycle, concurrent approve race, reset cleanup, and persistent `global_quota_counters` across restart on disposable per-test PostgreSQL databases.
+  - Explicitly deferred (blocked): Starting `pgvector/pgvector:pg17` container and executing `PostgresRealDbTests` against live PostgreSQL.
+- **Files modified:**
+  - `docker-compose.yml` (loopback port binding `127.0.0.1:5432:5432`)
+  - `.env.example` (`POSTGRES_PASSWORD` placeholder)
+  - `tests/ScamGraph.IntegrationTests/PostgresRealDbTests.cs` (`[PostgresFact]` gate + real PG workflow suite)
+  - Untracked `.env` (unique local `POSTGRES_PASSWORD` populated; `AI__ApiKey` still blank)
+- **Commands executed & results:**
+  - `docker compose config -q` → Exit `0` (`PASS`)
+  - `dotnet test tests/ScamGraph.IntegrationTests --no-build --filter "FullyQualifiedName~PostgresRealDbTests"` (unset env) → Exit `0`, `Total: 2, Skipped: 2` (explicit `BLOCKED` skip)
+  - `$env:REQUIRE_POSTGRES_TESTS='true'; dotnet test ... --filter "FullyQualifiedName~R04_R05"` (unset env) → Exit `1`, `Failed: 1` (strict gate verified)
+  - `docker info` → Exit `1` (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`); `Docker Desktop.exe` did not persist when launched from non-interactive shell session.
+- **Blockers and owner actions:**
+  1. Launch **Docker Desktop** manually from Windows Start Menu / system tray and wait until **Engine running** (Linux/WSL2 engine active).
+  2. Once Docker Desktop is running, confirm so agent can execute `docker compose up -d postgres` and `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION=...` full PostgreSQL test run.
+
+---
+
+## Milestone M1.2 — Dependency Security Audit
+- **Status:** `PASS`
+- **Baseline commit / current commit:** `8614ec7` → `385e314` (`upgrade/scamgraph-v5`)
+- **Audit findings:**
+  1. **Backend NuGet (`dotnet list ScamGraph.sln package --vulnerable --include-transitive`):**
+     - Found: `SQLitePCLRaw.lib.e_sqlite3` `2.1.10` (`High`, `GHSA-2m69-gcr7-jv3q`), transitive via `Microsoft.EntityFrameworkCore.Sqlite 9.0.4` across all 4 projects (`ScamGraph.Api`, `ScamGraph.UnitTests`, `ScamGraph.IntegrationTests`, `ScamGraph.EvalRunner`).
+     - Exposure: Only executed in `SqliteFallback` local dev/test contingency; not used when `Database__Provider=Postgres` in staging/production, but packaged in API output.
+     - Resolution: Pinned compatible patch `SQLitePCLRaw.lib.e_sqlite3` `2.1.14` in `src/ScamGraph.Api/ScamGraph.Api.csproj` (commit `385e314`). Re-audit confirmed **0 vulnerable packages** across all 4 projects and `dotnet build` dropped from `4 Warning(s)` to **`0 Warning(s), 0 Error(s)`**.
+  2. **Frontend Production Dependencies (`npm --prefix src/scamgraph-web audit --omit=dev`):**
+     - Result: **`found 0 vulnerabilities`**. Zero runtime/production bundle exposure.
+  3. **Frontend Dev Dependencies (`npm --prefix src/scamgraph-web audit`):**
+     - Found 3 dev-only advisories under `vitest@3.2.7`:
+       - `@vitest/mocker <=4.1.11` (`moderate`: `GHSA-82fw-gwwq-j7x9`, `GHSA-qxg6-89mg-rqv8`)
+       - `tinypool <=2.1.1` (`critical`: `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr`)
+     - Exposure: Strictly `devDependencies` (local/CI Vitest test runner only; never bundled into `dist/` or copied into runtime Docker image).
+     - Resolution decision: Per M1.2 policy (no `npm audit fix --force`, no breaking major-version jump to `vitest@5.1.2`), accepted as documented dev-only risk with zero staging/production runtime impact; re-evaluate upgrade path post-contest or in dedicated Vite/Vitest major upgrade.
+- **Files modified:** `src/ScamGraph.Api/ScamGraph.Api.csproj` (added `SQLitePCLRaw.lib.e_sqlite3 2.1.14`).
+- **Regression tests after fix:**
+  - `dotnet list ScamGraph.sln package --vulnerable --include-transitive` → Exit `0`, **0 vulnerable packages**
+  - `dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` → Exit `0`, **`0 Warning(s), 0 Error(s)`**
+  - `ScamGraph.UnitTests` → Exit `0`, `19 passed, 0 failed, 0 skipped` (`PASS`)
+  - `ScamGraph.IntegrationTests` → Exit `0`, `9 passed (SQLite/Mock), 0 failed, 2 skipped (PostgresRealDbTests BLOCKED)` (`PASS_MOCK` + honest `BLOCKED` gate)
+  - `npm --prefix src/scamgraph-web run test` → Exit `0`, `3 passed` (`PASS`)
+  - `npm --prefix src/scamgraph-web run build` → Exit `0`, `0` TS errors (`PASS`)
+- **Rollback strategy:** `git revert 385e314` restores transitive resolution of `SQLitePCLRaw.lib.e_sqlite3 2.1.10`.
+
+---
+
+## Milestone M1.1 (Part 2 — Completed) — Real PostgreSQL 17 + `pgvector` Verification
+- **Status:** `PASS` (Real PostgreSQL 17.12 + `pgvector 0.8.7` verified; 2 real V4 concurrency/ordering bugs caught and fixed in `2b2ebcd`)
+- **Baseline commit / current commit:** `f47734f` → `2b2ebcd` (`upgrade/scamgraph-v5`)
+- **Environment verified:**
+  - Docker Client `29.9.3` / Server `29.9.3` (`linux`), `scamgraph-postgres` (`pgvector/pgvector:pg17`) healthy, bound strictly to `127.0.0.1:5432->5432/tcp`.
+  - Verified `PostgreSQL 17.12` and `pg_available_extensions` `vector=0.8.7`.
+- **Root-cause bugs caught by real PostgreSQL tests & fixed (`2b2ebcd`):**
+  1. `PatternLifecycleService.ApproveDraftAsync`: concurrent `approve` requests on PostgreSQL `READ COMMITTED` raced on `INSERT INTO pattern_vectors` (`23505 PK_pattern_vectors`) and returned `500` instead of `409`. Fixed by acquiring row lock (`SELECT * FROM pattern_cards ... FOR UPDATE`) on PostgreSQL inside the short commit transaction (after `EmbedAsync` completes) + mapping unique constraint conflicts (`23505` / SQLite `19`) to `409 CONCURRENT_VERSION_STATE_CHANGE`.
+  2. `PatternLifecycleService.ApproveDraftAsync`: approving `v2` to supersede `v1` could fail with filtered unique index violation `(WorkspaceId, PatternId) WHERE State='approved'` due to EF Core batch statement ordering. Fixed by flushing `prevApproved` (`State = Superseded`) via `SaveChangesAsync` inside the same atomic transaction before setting `version.State = Approved`.
+- **Commands executed & actual test counts:**
+  - `docker compose up -d postgres && docker compose ps postgres` → Exit `0` (`healthy`, `127.0.0.1:5432->5432/tcp`)
+  - `dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` → Exit `0` (`0 Warning(s), 0 Error(s)`)
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION` (disposable per-test DBs) `dotnet test ScamGraph.sln --no-build` → Exit `0`:
+    - `ScamGraph.UnitTests`: `19 passed, 0 failed, 0 skipped` (`PASS`)
+    - `ScamGraph.IntegrationTests`: `11 passed, 0 failed, 0 skipped` (includes `9` SQLite/Mock suites + **both** real PostgreSQL 17 + `pgvector` suites `R04_R05` and `M1_1` — `0` skipped!)
+
+---
+
+## Milestone M1.3 & M1.4 (Partial — Blocked on OpenAI Account Credits)
+- **Status:** `BLOCKED` (`HTTP 429 insufficient_quota / credit_balance_exhausted` from OpenAI API; Docker live stack & fail-closed provider failure handling verified `PASS`)
+- **Docker live stack verification (`PASS`):**
+  - Multi-stage `Dockerfile` built cleanly (`node:22-alpine` Vite bundle + `.NET 10` Release publish + `aspnet:10.0` runtime, image `scamgraph-api:latest`).
+  - Made host API port configurable in `docker-compose.yml` (`127.0.0.1:${API_PORT:-8080}:8080`) because host port `8080` is occupied by an unrelated container (`web-frontend-server`) on this workstation; started `scamgraph-api` on `127.0.0.1:8088->8080/tcp`.
+  - Confirmed startup migration `20261127173236_InitialPostgresSchema` applied cleanly to PostgreSQL `scamgraph`.
+  - Confirmed `GET /api/v1/health/live` → `200 OK`, `GET /api/v1/health/ready` → `200 OK` (`{"status":"ready"}`), `GET /` SPA → `200 OK`.
+  - Confirmed live session reports `aiMode: "live"` (no fallback to mock).
+  - Verified **provider failure handling** live: `POST /api/v1/reports/{id}/analyze` returned `HTTP 503` (`code: "AI_UPSTREAM_429"`) and persisted `status: "failed"`, `errorCode: "AI_UPSTREAM_429"`, `assessment: null` (never fabricated a safe result).
+- **Live OpenAI diagnostic (`BLOCKED`):**
+  - `ScamGraph.EvalRunner --live-smoke` → Exit `1` (`HTTP 429` from OpenAI).
+  - Direct error-code check (without printing key) confirmed: `OPENAI_HTTP=429 type=insufficient_quota code=credit_balance_exhausted` ("You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.").
+- **M1.4 Cost Estimate Prepared (Awaiting Credits + Owner Approval):**
+  - Formula from `evaluation/runner/Program.cs` (`--baseline ALL` with paired `D_NO_CARDS`/`D` caching): Chat calls = $S + 7N$, Embedding calls = $S + K + 2N$.
+  - `v2 validation` pilot ($S=10, K=4, N=8$): `66` chat + `30` embed = `96` calls (~`~\$0.021`).
+  - Full M1.4 (`v2 val` + `v2 test` + `v1 val` + `v1 test`) + M1.3 smoke/E2E: ~`728` chat + `286` embed = `1,014` calls (~`~\$0.23` estimated at `gpt-4o-mini` \$0.15/\$0.60 per 1M & `text-embedding-3-small` \$0.02 per 1M; conservative 2× buffer ~`\$0.50`).
+- **Security Hygiene Verified:**
+  - `.env` is ignored by Git (`git check-ignore .env` → `.env`); Git history scan (`git log --all -p` for `sk-proj-`) → `False` (`0` exposures); `.env.example` restored to placeholders only (`EXAMPLE_CLEAN=True`).
+- **Blocker & Owner Action Required:**
+  - Add billing credits to OpenAI API account (or supply a funded OpenAI/compatible API key in `.env`), then confirm to re-run `--live-smoke`, full M1.3 live E2E, and M1.4 `v2 validation` pilot before full benchmark approval.
+
+---
+
+## Milestone M1.3 (Completed) — Live AI Foundation via Google AI Studio (Gemini Free Tier)
+- **Status:** `PASS_LIVE`
+- **Provider / Models Verified:** `Provider=Gemini` (`https://generativelanguage.googleapis.com/v1beta/openai`), `ChatModel=gemini-3.5-flash-lite`, `EmbeddingModel=gemini-embedding-001` (`EmbeddingDimension=1536`), `AI__Mode=live` (0đ on Google AI Studio Free Tier; zero code changes required in `OpenAiProviderClient`).
+- **Live Smoke Evidence (`evaluation/results/live-smoke-20261128-063814.json`):** Exit `0`, `PASS_LIVE` across all 5 live operations:
+  - `extract`: `gemini-3.5-flash-lite`, `1853 ms`, `217/166` tokens, `groundedIndicators=1`
+  - `report_embed`: `gemini-embedding-001`, `441 ms`, `dimension=1536`, `l2Norm=0.701467`
+  - `pattern_draft`: `gemini-3.5-flash-lite`, `1927 ms`, `723/367` tokens
+  - `approval_embed`: `gemini-embedding-001`, `612 ms`, `dimension=1536`
+  - `rag_assess`: `gemini-3.5-flash-lite`, `2204 ms`, `2030/455` tokens, `riskLevel=suspicious`, `citedCount=1`
+- **Full Live E2E Workflow on Docker Stack (`127.0.0.1:8088`, PostgreSQL `17.12` + `pgvector 0.8.7` + Live Gemini):**
+  - `GET /api/v1/health/live` = `200`, `GET /api/v1/health/ready` = `200`, `session.aiMode = "live"`.
+  - Unseen electric-bill refund scam (`R1`, `R2` sharing `DEMO_ACCOUNT_M13_LIVE_01`): `risk=suspicious`, `kb=no_match`, `quotes=2` grounded, `llmModel=gemini-3.5-flash-lite`, `embeddingModel=gemini-embedding-001`.
+  - `GET /reports/{r2}/similar`: `1` match (`similarity=0.725` via `pgvector`).
+  - `GET /reports/{r2}/evidence`: `1` HMAC link, `3` graph nodes, `2` graph edges → reviewed & `accepted` with audit reason.
+  - `POST /patterns/drafts` → `PAT-001 v1` (`draft_only`) → `POST /approve` → `active`.
+  - Unseen variant (`R3`: water utility persona + brand-new `DEMO_ACCOUNT_M13_VAR_99`): `risk=suspicious`, **`kb=matched`**, **`citations=[PAT-001:v1(sim=0.82)]`**, `quotes=2` grounded.
+  - `POST /patterns/{id}/revoke` → `revoked` → `R4` (post-revoke variant): **`kb=no_match`, `citeCount=0`**, while historical `R3` preserved its snapshot with `cardCurrentStatus=revoked`.
+  - Hard Negative (`R5` legitimate utility refund notice): **`risk=no_clear_indicators`**, `exclusions=2` (0 FP).
+  - Insufficient Information (`R6` short vague message): **`risk=insufficient_information`**, `unknowns=2`.
+  - Provider Failure (verified earlier against `HTTP 429`): returned `HTTP 503 AI_UPSTREAM_429`, persisted `status=failed`, `assessment=null`.
+
+---
+
+## Milestone M1.4 (Pilot Completed — Awaiting Owner Approval for Full Benchmark)
+- **Status:** `IN_PROGRESS` (Pilot completed; full benchmark held pending owner approval of model lock & execution plan)
+- **Diagnostic & Pilot Runs:**
+  1. `v2 validation --baseline ALL` (`gemini-4-hydrogen` / burst setup): aborted at `Program.cs:169` (`HTTP 503` during 10-report `C` setup).
+  2. `run-20261128-064202-v2-d-validation-live` (`gemini-4-hydrogen`, `v2 validation --baseline D`): `ErrorRate=0.8750` (`D_NO_CARDS`) / `1.0000` (`D`) due to `AI_UPSTREAM_503` and `AI_UPSTREAM_429` on flagship free-tier quota — confirms `gemini-4-hydrogen` is unsuitable for free-tier bulk evaluation.
+  3. **`run-20261128-064452-v2-d-validation-live` (`gemini-3.5-flash-lite` + `gemini-embedding-001`, `v2 validation --baseline D`, $N=8$):** Exit `0`, **`ErrorRate=0.0000` (0 errors!)**:
+     - `D_NO_CARDS`: `Coverage=0.8750` (7 decided, 1 abstained on ambiguous `CHAL-VAL-08`), `DecidedF1=1.0000` (`4 TP, 0 FP, 2 TN, 0 FN`), `DecidedFPR=0.0000`, `QuoteExistence=1.0000` (`25/25`), Median/P95 = `4128/4900 ms`, `8,614` prompt / `4,047` completion tokens (`24` logical calls).
+     - `D`: `Coverage=0.8750`, `DecidedF1=1.0000`, `DecidedFPR=0.0000`, **`PatternRecall@5=1.0000` (`4/4`)**, `QuoteExistence=1.0000` (`26/26`), Median/P95 = `4391/5748 ms`, `17,383` prompt / `4,662` completion tokens (`24` logical calls).
+     - Note: Gemini OpenAI-compat `/embeddings` returns `usage: null` (`reportEmbeddingTokens=0` reported).
+     - Actual pilot cost on Google AI Studio Free Tier: **\$0.00**.
+- **Known limitation / Risk for Full M1.4:**
+  - `.env` currently still has `AI__ChatModel=gemini-4-hydrogen` (edited externally); must lock `AI__ChatModel=gemini-3.5-flash-lite` for reliable `0%` error execution.
+  - Gemini Free Tier applies per-minute (RPM) and per-day (RPD) limits; running `v1` (`290`–`470` calls per split) continuously may need optional inter-request pacing (`--delay-ms`) or split baseline execution (`A`, `B`, `C`, `D`) if RPM triggers `429`/`503`.
+- **Next action:** Stop and present pilot report + full M1.4 execution plan to owner for approval before running full `v1`/`v2` validation & held-out test benchmarks.
+
+---
+
+## Milestone M1.4 (Completed) & Task 6 Regression Closure — Full Live Benchmark V1/V2
+- **Status:** `PASS_LIVE` (`$0.00` actual cost on Google AI Studio Free Tier; `0` errors across all 4 official runs)
+- **Commits:** `eec09ec` (opt-in throttling/checkpoint/resume, `--frozen-config`, ambiguous & embedding-usage metric clarity, narrow SQLite/PG unique constraint check, PG `FOR UPDATE` on Reject/Revoke, real-PG V1→V2 race matrix, Gemini error contract tests) + benchmark report commit.
+- **Locked Configuration (`configSha256: 4b7e63dd...`):** `Provider=Gemini`, `ChatModel=gemini-3.5-flash-lite`, `EmbeddingModel=gemini-embedding-001`, `EmbeddingDimension=1536`, `PromptVersion=v4.1`, `DescriptorVersion=desc-v1`, `TopK=5`, `MinimumSimilarity=0.65`.
+- **Task 6 Regression Verification (`PASS`):**
+  - `dotnet build ScamGraph.sln --no-restore` → Exit `0`, `0 Warning(s), 0 Error(s)`.
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION`: **`21/21` unit tests + `12/12` integration tests (`0` failed, `0` skipped)** — verified real PostgreSQL `17.12` + `pgvector 0.8.7` V1→V2 approve/supersede, RAG retrieves ONLY V2, historical V1 citation preserved, stale PATCH 409, parallel Approve vs Reject `[OK, Conflict]`, parallel Approve V3 vs Revoke V2 (0 500s, <=1 active), Reset cleanup, narrow SQLite extended code (`2067`/`1555`) check, plus Gemini array 404/429/null-usage unit contracts & live Gemini `404` error handling check.
+- **Official Live Benchmark Artifacts (Zero errors, `$0.00`):**
+  1. `V2 validation (ALL)`: `evaluation/results/run-20261128-065500-v2-all-validation-live/` (`A` F1=N/A; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`; `D` PatR@5=`1.0000`; `0` errors, `5` retries).
+  2. `V1 validation (ALL)`: `evaluation/results/run-20261128-065859-v1-all-validation-live/` (`A` DecF1=`0.8500`, FPR=`0.7500`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`, PatR@5=`1.0000`; resumed cleanly via `--resume-dir` after transient network drop; `0` errors).
+  3. `V2 held-out test (ALL, --frozen-config)`: `evaluation/results/run-20261128-092634-v2-all-test-live/` (`A` DecF1=`0.2500`, FPR=`0.2500`; `B/C/D_NO_CARDS/D` DecF1=`1.0000`, DecFPR=`0.0000`; `D` PatR@5=`1.0000`; `0` errors, `0` retries).
+  4. `V1 held-out test (ALL, --frozen-config)`: `evaluation/results/run-20261128-093502-v1-all-test-live/` (`A` DecF1=`0.8387`, FPR=`0.5000`; `B` DecF1=`1.0000`; `C` DecF1=`1.0000`, PatR@5=`0.9667`; `D_NO_CARDS` DecF1=`1.0000`, PessF1=`0.9831`, Abstain=`1` on `SYN-FAMI-11`; `D` DecF1=`0.9836`, PessF1=`0.9836`, FPR=`0.0833` (`1` FP `SYN-BENG-25`), PatR@5=`1.0000`, QuoteGrounded=`1.0000`; `0` errors, `0` retries).
+- **Benchmark Report:** `docs/V5_BENCHMARK_REPORT.md`.
+- **Gate `G1` status:** Remains `BLOCKED` strictly pending `M1.5` (Owner-approved public HTTPS staging deployment & external E2E). All local M1 criteria (`M1.0`–`M1.4`) are now `PASS` / `PASS_LIVE`.
+- **Next milestone recommendation (do not execute yet):** Present `docs/V5_BENCHMARK_REPORT.md` to owner for sign-off; request owner decision on **M1.5 (Staging HTTPS hosting choice)** and/or starting **M2 (ScamGraph Protect text-first)**.
+
+---
+
+## Task 0 (M1.4 Closure) & Milestone M2 (`ScamGraph Protect` Text-First) + M1.5 Prep (`2026-11-28`)
+- **Status:** `PASS` / `PASS_LIVE` (Owner-approved execution of M2 ahead of M1.5; `G1` remains `BLOCKED` strictly pending public HTTPS staging deployment & External E2E)
+- **Task 0 (`d0ce716`) — Provider Defaults & Benchmark Clarifications:**
+  - Updated `.env.example`, `docker-compose.yml`, `src/ScamGraph.Api/appsettings.json`, and `README.md` to use **Google Gemini Free Tier** defaults (`https://generativelanguage.googleapis.com/v1beta/openai/`, `gemini-3.5-flash-lite`, `gemini-embedding-001`, 1536 dims) while keeping OpenAI configurable; verified `docker compose config -q`.
+  - Refined `docs/V5_BENCHMARK_REPORT.md` without altering any locked `evaluation/results/*` artifacts: distinguished `824` recorded sample-level HTTP calls (`16` retries) from `~988` nominal expected provider calls, separated quote existence grounding from semantic correctness, explicitly recorded that `D` did not beat `B`/`C`/`D_NO_CARDS` on binary `Decided F1`, framed `SYN-BENG-25` RAG anchoring as a hypothesis, and added a 5-item M6 benchmark backlog.
+- **Backend Feature Flags (Additive, Zero V4 Schema/Route Changes):**
+  - Added `FeatureFlagsOptions` (`Features:ProtectEnabled=true`, `DiscoveryEnabled=false`, `DashboardEnabled=false`, `ImageInputEnabled=false`) in `ScamGraphOptions.cs`, `appsettings.json`, `Program.cs`, `Contracts/ApiContracts.cs` (`FeatureCapabilitiesDto` + optional `Features` on `SessionInfoResponse`), and `WorkspaceDemoService.cs`.
+  - Added integration test `T22_SessionFeatureFlags_And_ReporterProjection_Privacy` in `tests/ScamGraph.IntegrationTests/ScamGraphAcceptanceIntegrationTests.cs` verifying default `Features`, runtime override (`ProtectEnabled=false`), role switching, and strict Reporter DTO exclusion of `extraction`, `entities`, `similarity`, `patternId`, and `versionId`.
+- **Frontend M2 (`ScamGraph Protect` — Text-First, Mobile-First):**
+  - Updated `src/scamgraph-web/src/api/{types.ts,client.ts}` (`FeatureCapabilities`, `AbortSignal` support), `src/context/SessionContext.tsx` (`sessionVersion` invalidation counter), `src/App.tsx` (`/` defaults to `/protect` when enabled, clean fallback when disabled, V4 routes preserved), and `src/components/AppLayout.tsx` (role-aware nav hiding Analyst links from Reporter while preserving V4 role-switch behavior on `/patterns`/`/investigation` → `/report`).
+  - Added `src/pages/ProtectPage.tsx` and `src/features/protect/{protectUtils.ts,ScamInput.tsx,RiskResult.tsx,EvidenceHighlights.tsx,KnowledgeMatch.tsx,SafetyActionList.tsx}`: single focal textarea (`4000` max), 3 synthetic presets, default-unchecked synthetic consent gate, 4 outcome states (`suspicious`, `insufficient_information`, `no_clear_indicators`, `failed`), zero uncalibrated `%` or raw similarity floats, zero `"an toàn tuyệt đối"` promise, strict client-side safe projection, Vietnamese `422`/`429`/`503`/`409`/`401` mapping, `AbortController` + reset cleanup, and `ProtectPage.test.tsx` (6 unit tests).
+- **M1.5 Staging Preparation Doc (No Cloud Deployment / Billing):**
+  - Created `docs/V5_STAGING_HOSTING_PLAN.md` comparing Railway/Render, Fly.io, and VPS + Caddy + Docker Compose, alongside mandatory TLS/Env/Security checklist and External E2E verification steps.
+- **Full M2 Verification Results:**
+  - `dotnet build ScamGraph.sln -m:1 -nr:false` → Exit `0` (`0 Warning(s), 0 Error(s)`).
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION` `dotnet test ScamGraph.sln --no-build -m:1` → Exit `0`, **`21/21` unit + `13/13` integration (`0` failed, `0` skipped)** against real PostgreSQL `17.12` + `pgvector 0.8.7`.
+  - `npm --prefix src/scamgraph-web run test` → Exit `0`, **`9/9` passed** (`StatusBadges.test.tsx` 3 + `ProtectPage.test.tsx` 6).
+  - `npm --prefix src/scamgraph-web run build` → Exit `0` (`tsc -b && vite build`).
+  - Playwright E2E (`npm --prefix src/scamgraph-web run test:e2e` against built SPA + API `127.0.0.1:5095`) → Exit `0`, **`3/3` passed (`scamgraph-v4.spec.ts` 1 + `scamgraph-v5.spec.ts` 2 desktop/mobile `390x844`)**; screenshots saved at `docs/screenshots/v5-protect-{suspicious-desktop,mobile}.png`.
+  - Live Docker Stack (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier): `/api/v1/health/live` = `200`, `/api/v1/health/ready` = `200`, `POST /api/v1/demo/workspaces` (`201`) & `GET /api/v1/session` (`200`) report `aiMode="live"` & `features.protectEnabled=true` (`M3-M5=false`); 2-call live Gemini `/protect` Playwright check (`suspicious` + `no_clear_indicators` hard negative, `leakedFields=[]`) → **`PASS_LIVE`** (`docs/screenshots/v5-protect-live-gemini.png`).

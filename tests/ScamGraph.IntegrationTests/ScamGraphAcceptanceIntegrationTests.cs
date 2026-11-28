@@ -333,6 +333,78 @@ public sealed class ScamGraphAcceptanceIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task T22_SessionFeatureFlags_And_ReporterProjection_Privacy()
+    {
+        // Default configuration exposes ProtectEnabled = true while M3-M5 flags stay false
+        using var defaultClient = new StatefulTestClient(_factory);
+        var defaultSession = await defaultClient.CreateWorkspaceAsync();
+        Assert.NotNull(defaultSession.Features);
+        Assert.True(defaultSession.Features!.ProtectEnabled);
+        Assert.False(defaultSession.Features.DiscoveryEnabled);
+        Assert.False(defaultSession.Features.DashboardEnabled);
+        Assert.False(defaultSession.Features.ImageInputEnabled);
+
+        // Reporter projection must strictly hide analyst internals (extraction, entities, similarity, patternId, versionId)
+        var submitted = await defaultClient.SubmitReportAsync(
+            "[DỮ LIỆU GIẢ LẬP] Người gửi tự xưng nhân viên hỗ trợ đơn hàng lỗi, yêu cầu chuyển khoản phí xác minh tới DEMO_ACCOUNT_REFUND_01.");
+        using var analyzeResp = await defaultClient.PostAsync($"/api/v1/reports/{submitted.ReportId}/analyze", new { });
+        analyzeResp.EnsureSuccessStatusCode();
+        var reporterJson = await analyzeResp.Content.ReadAsStringAsync();
+
+        Assert.DoesNotContain("\"extraction\"", reporterJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"entities\"", reporterJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"similarity\"", reporterJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"patternId\"", reporterJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"versionId\"", reporterJson, StringComparison.OrdinalIgnoreCase);
+
+        using var detailResp = await defaultClient.GetAsync($"/api/v1/reports/{submitted.ReportId}");
+        detailResp.EnsureSuccessStatusCode();
+        var detailJson = await detailResp.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("\"extraction\"", detailJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"entities\"", detailJson, StringComparison.OrdinalIgnoreCase);
+
+        // Role switch preserves feature flags cleanly
+        var analystSession = await defaultClient.SwitchRoleAsync("analyst");
+        Assert.NotNull(analystSession.Features);
+        Assert.True(analystSession.Features!.ProtectEnabled);
+
+        // Features:ProtectEnabled = false disables protect capability without breaking session endpoint
+        var disabledDbPath = Path.Combine(Path.GetTempPath(), $"scamgraph_flags_{Guid.NewGuid():N}.db");
+        await using var disabledFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing");
+            b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Database:Provider"] = "SqliteFallback",
+                ["ConnectionStrings:DefaultConnection"] = $"Data Source={disabledDbPath}",
+                ["AI:Mode"] = "mock",
+                ["Security:EntityHmacSecret"] = "flags-test-secret",
+                ["Features:ProtectEnabled"] = "false"
+            }));
+        });
+
+        using (var flagClient = new StatefulTestClient(disabledFactory))
+        {
+            var s1 = await flagClient.CreateWorkspaceAsync();
+            Assert.NotNull(s1.Features);
+            Assert.False(s1.Features!.ProtectEnabled);
+
+            var s2 = await flagClient.GetJsonAsync<SessionInfoResponse>("/api/v1/session");
+            Assert.NotNull(s2.Features);
+            Assert.False(s2.Features!.ProtectEnabled);
+        }
+
+        try
+        {
+            if (File.Exists(disabledDbPath)) File.Delete(disabledDbPath);
+        }
+        catch
+        {
+            // Ignore temp file lock
+        }
+    }
+
     private sealed class StatefulTestClient : IDisposable
     {
         private readonly HttpClient _http;

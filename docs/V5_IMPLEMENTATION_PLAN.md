@@ -31,13 +31,13 @@ Baseline Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (branch `main`, sync
 
 | Milestone | Phạm vi | Phụ thuộc | Gate | Trạng thái |
 |---|---|---|---|---|
-| **M0** | Audit repo, đồng bộ spec, chạy baseline offline, ghi blockers | — | **G0** | `PASS` (Offline baseline; chờ owner duyệt trước M1/M2) |
-| **M1** | Live OpenAI + PostgreSQL `pgvector` thật + V4 Eval live + Staging HTTPS | M0 | **G1** | `BLOCKED` (chờ `AI__ApiKey` + PostgreSQL thật / Docker + hosting HTTPS) |
-| **M2** | **ScamGraph Protect** (text-first mobile UI, feature flags, tái sử dụng API V4) | M0 (ưu tiên sau G1) | **G2** | `NOT_RUN` |
-| **M3** | **Emerging Scam Discovery** (complete-link clustering, schema + migration, atomic draft) | M2 | **G3** | `NOT_RUN` |
+| **M0** | Audit repo, đồng bộ spec, chạy baseline offline, ghi blockers | — | **G0** | `PASS` (Owner phê duyệt `7e708a5`) |
+| **M1** | Live Gemini Free Tier + PostgreSQL 17 `pgvector` + V4 Eval live + Staging HTTPS | M0 | **G1** | `BLOCKED` (`M1.0`–`M1.4` `PASS` / `PASS_LIVE`; còn **`M1.5` Staging HTTPS & External E2E** theo [`V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md)) |
+| **M2** | **ScamGraph Protect** (text-first mobile UI, feature flags, tái sử dụng API V4) | M0 *(Owner phê duyệt chạy trước M1.5)* | **G2** | **`PASS` / `PASS_LIVE`** (đã hoàn tất & xác minh unit, PG integration, Playwright V4+V5, và live Gemini smoke) |
+| **M3** | **Emerging Scam Discovery** (complete-link clustering, schema + migration, atomic draft) | M2 | **G3** | `NOT_RUN` (đợi Owner review M2 trước khi triển khai) |
 | **M4** | **Fraud Intelligence Workspace** (`/workspace` dashboard 100% SQL aggregates) | M3 | **G4** | `NOT_RUN` |
 | **M5** | **Multimodal Screenshot Input** (tùy chọn, feature-flagged, 2 MiB endpoint cap) | M2 (sau M3/M4) | **G5** | `OPTIONAL / NOT_RUN` |
-| **M6** | Evaluation (frozen config + V5 tasks), security/privacy/a11y, E2E | M2–M4 (+M5 nếu bật) | **G6** | `NOT_RUN` |
+| **M6** | Evaluation (frozen config + V5 tasks), security/privacy/a11y, E2E | M2–M4 (+M5 nếu bật) | **G6** | `NOT_RUN` (kèm backlog 5 mục benchmark tại [`V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md)) |
 | **M7** | Final public HTTPS release, clean `git archive`, PDF/Slide/Video | G1, G2, G3, G4, G6 | **G7** | `BLOCKED` |
 
 ---
@@ -64,9 +64,7 @@ Baseline Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (branch `main`, sync
 
 ---
 
-## 4. Quyết định Chủ dự án cần chốt trước khi tiếp tục
-1. **Nhánh Git:** Có tạo nhánh `upgrade/scamgraph-v5` từ `main` (`54f4a1c4`) ngay bây giờ không?
-2. **Mở khóa M1 (`G1`):**
-   - Điền `AI__ApiKey` vào tệp `.env` cục bộ.
-   - Chọn nguồn PostgreSQL 17 + `pgvector`: cài/bật **Docker Desktop** cục bộ **hoặc** dùng một **PostgreSQL cloud có `pgvector`** (Neon / Supabase / Railway) để chạy `TEST_POSTGRES_CONNECTION` và staging HTTPS.
-3. **Thứ tự ưu tiên:** Tiếp tục mở khóa **M1 (Live V4 + Postgres + Staging HTTPS)** ngay sau khi có key/DB, hay triển khai song song offline **M2 (ScamGraph Protect)** trước trong lúc chờ hạ tầng?
+## 4. Trạng thái Quyết định Chủ dự án (`2026-11-28`)
+1. **Nhánh Git & Hạ tầng Local:** Đã tạo nhánh `upgrade/scamgraph-v5`, kích hoạt Docker PostgreSQL 17 + `pgvector 0.8.7` và khóa **Google Gemini Developer API Free Tier** (`gemini-3.5-flash-lite` + `gemini-embedding-001`, 1536 dims) làm cấu hình mặc định (vẫn giữ khả năng đổi sang OpenAI).
+2. **Ngoại lệ trình tự phê duyệt bởi Owner:** Chấp thuận triển khai và hoàn tất **M2 (`ScamGraph Protect`)** trước **M1.5 (Staging HTTPS công khai)**, đồng thời giữ Gate **`G1 = BLOCKED`** cho tới khi triển khai HTTPS + External E2E theo [`V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md).
+3. **Bước tiếp theo chờ phê duyệt:** Duyệt kết quả **M2 (`G2 = PASS`)** để chọn triển khai **M1.5 (Staging HTTPS)** và/hoặc **M3 (*Emerging Scam Discovery*)**.

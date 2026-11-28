@@ -15,11 +15,19 @@ public sealed class WorkspaceDemoService(
     RedactionAndEntityService redactionService,
     IOptions<DemoOptions> demoOptions,
     IOptions<AiOptions> aiOptions,
-    IOptions<SecurityOptions> securityOptions)
+    IOptions<SecurityOptions> securityOptions,
+    IOptions<FeatureFlagsOptions> featureFlagsOptions)
 {
     private readonly DemoOptions _demoOpts = demoOptions.Value;
     private readonly AiOptions _aiOpts = aiOptions.Value;
     private readonly SecurityOptions _secOpts = securityOptions.Value;
+    private readonly FeatureFlagsOptions _featureOpts = featureFlagsOptions.Value;
+
+    private FeatureCapabilitiesDto BuildFeatureCapabilities() => new(
+        _featureOpts.ProtectEnabled,
+        _featureOpts.DiscoveryEnabled,
+        _featureOpts.DashboardEnabled,
+        _featureOpts.ImageInputEnabled);
 
     public async Task<SessionInfoResponse> CreateWorkspaceAsync(HttpContext http, CancellationToken ct)
     {
@@ -85,7 +93,8 @@ public sealed class WorkspaceDemoService(
             session.AllowAnalystSwitch,
             _aiOpts.Mode,
             session.ExpiresAt,
-            rawCsrf);
+            rawCsrf,
+            BuildFeatureCapabilities());
     }
 
     public async Task<SessionInfoResponse> GetCurrentSessionAsync(HttpContext http, CancellationToken ct)
@@ -105,7 +114,8 @@ public sealed class WorkspaceDemoService(
             sessionContext.AllowAnalystSwitch,
             _aiOpts.Mode,
             sessionContext.ExpiresAt,
-            existingCsrf);
+            existingCsrf,
+            BuildFeatureCapabilities());
     }
 
     public async Task<SessionInfoResponse> SwitchRoleAsync(HttpContext http, SwitchRoleRequest request, CancellationToken ct)
@@ -182,7 +192,8 @@ public sealed class WorkspaceDemoService(
             rotatedSession.AllowAnalystSwitch,
             _aiOpts.Mode,
             rotatedSession.ExpiresAt,
-            rawCsrf);
+            rawCsrf,
+            BuildFeatureCapabilities());
     }
 
     public async Task<SessionInfoResponse> ResetWorkspaceAsync(HttpContext http, ResetWorkspaceRequest request, CancellationToken ct)
@@ -295,7 +306,8 @@ public sealed class WorkspaceDemoService(
             newSession.AllowAnalystSwitch,
             _aiOpts.Mode,
             newSession.ExpiresAt,
-            rawCsrf);
+            rawCsrf,
+            BuildFeatureCapabilities());
     }
 
     private void SeedSyntheticFixtures(Guid workspaceId, Guid reporterSubjectId, DateTimeOffset now)
