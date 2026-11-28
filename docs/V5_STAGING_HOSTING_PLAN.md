@@ -18,13 +18,14 @@ Internet Client (HTTPS :443)
 │ scamgraph-api (ASP.NET Core 10 + SPA wwwroot, :8080)   │
 │  - AI__Mode=live (Gemini Free Tier / OpenAI)           │
 │  - Security__RequireSecureCookies=true                 │
-│  - Features__ProtectEnabled=true (M2 text-first)       │
+│  - Features__ProtectEnabled=true (M2),                 │
+│    Features__DiscoveryEnabled=true (M3)                │
 └───────────────────────────┬────────────────────────────┘
                             │ Private Network / SSL Postgres
                             ▼
 ┌────────────────────────────────────────────────────────┐
 │ PostgreSQL 17 + pgvector >= 0.8 (pgvector/pgvector:17) │
-│  - Migration tự động khi khởi động + vector(1536)      │
+│  - Migration tự động (Initial + AddDiscoveryCandidates)│
 │  - KHÔNG expose cổng 5432 ra public Internet           │
 └────────────────────────────────────────────────────────┘
 ```
@@ -69,11 +70,16 @@ Tuyệt đối **không dùng giá trị mặc định local**, **không đưa s
    - `Demo__MaxConcurrentInferences=2`
    - `Demo__WorkspaceCreatesPerHourPerIp=20`
    - `Demo__MaxReportsPerDay=30`, `Demo__MaxAnalysesPer10Minutes=10`
-5. **Feature Flags V5 M2:**
+5. **Feature Flags & Tham số V5 (`M2` + `M3`):**
    - `Features__ProtectEnabled=true`
-   - `Features__DiscoveryEnabled=false`
+   - `Features__DiscoveryEnabled=true`
    - `Features__DashboardEnabled=false`
    - `Features__ImageInputEnabled=false`
+   - Tham số M3 Discovery mặc định (có thể tinh chỉnh qua env): `Discovery__DefaultLookbackDays=7`, `Discovery__MaxReports=200`, `Discovery__MinClusterSize=3`, `Discovery__MaxClusterSize=10`, `Discovery__IntraClusterThreshold=0.78`, `Discovery__PatternCoverageThreshold=0.65`, `Discovery__MaxScansPer10Minutes=3`.
+   - **Ghi chú vận hành M3 cho Staging:**
+     - Khởi động API sẽ tự áp dụng migration `20261128130642_AddDiscoveryCandidates` lên PostgreSQL staging (chỉ thêm bảng mới, không sửa dữ liệu V4).
+     - Khóa đồng thời scan/tạo bản nháp (`QuotaAndConcurrencyGuard`) chạy in-memory → triển khai staging chạy **1 replica** cho container `scamgraph-api` (đồng bộ với lớp khóa `FOR UPDATE` ở PostgreSQL).
+     - `POST /api/v1/discovery/scan` tiêu tốn **0 lượt gọi LLM/Embedding**; `create-draft` gọi **1 lượt chat** sinh bản nháp và `approve` gọi **1 lượt embedding** tính vào quota ngày (`Demo__GlobalDailyRequestLimit`).
 
 ---
 

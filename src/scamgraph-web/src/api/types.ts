@@ -293,3 +293,114 @@ export interface PatternCardDetail {
   versions: PatternVersionDetail[];
   auditTrail: AuditEvent[];
 }
+
+export type DiscoveryCandidateStatus =
+  | 'pending_review'
+  | 'dismissed'
+  | 'draft_created'
+  | 'stale';
+
+export type DiscoveryCoverageStatus =
+  | 'below_threshold'
+  | 'no_active_cards'
+  | 'available';
+
+export interface DiscoveryScanRequest {
+  lookbackDays?: number;
+}
+
+export interface DiscoveryScanResponse {
+  scannedAt: string;
+  lookbackDays: number;
+  eligibleReportCount: number;
+  scannedReportCount: number;
+  duplicateReportCount: number;
+  skippedInvalidVectorCount: number;
+  truncated: boolean;
+  activeCardCount: number;
+  compatibleCardCount: number;
+  cohesiveClusterCount: number;
+  newCandidateCount: number;
+  existingCandidateCount: number;
+  coverageStatus: DiscoveryCoverageStatus;
+  algorithmVersion: string;
+  candidateIds: string[];
+}
+
+export interface DiscoveryCandidateListItem {
+  id: string;
+  status: DiscoveryCandidateStatus;
+  isStale: boolean;
+  staleReason: string | null;
+  summary: string;
+  memberCount: number;
+  cohesion: number;
+  meanSimilarity: number;
+  bestPatternSimilarity: number | null;
+  noveltyScore: number | null;
+  coverageStatus: DiscoveryCoverageStatus;
+  createdAt: string;
+  updatedAt: string;
+  revisionToken: string;
+  draftPatternId: string | null;
+  draftVersionId: string | null;
+}
+
+export interface DiscoveryBestPattern {
+  patternId: string;
+  versionId: string;
+  patternCode: string;
+  title: string;
+  versionNo: number;
+  similarity: number;
+}
+
+export interface DiscoveryCandidateMember {
+  reportId: string;
+  analysisId: string;
+  previewText: string;
+  suspectedType: string;
+  riskLevel: RiskLevel | string;
+  similarityToMedoid: number;
+  isRepresentative: boolean;
+  createdAt: string;
+  groundedIndicators: IndicatorEvidence[];
+  exclusionChecks: ExclusionCheck[];
+}
+
+export interface DiscoveryCandidateDetail {
+  id: string;
+  status: DiscoveryCandidateStatus;
+  isStale: boolean;
+  staleReason: string | null;
+  summary: string;
+  memberCount: number;
+  cohesion: number;
+  meanSimilarity: number;
+  bestPatternSimilarity: number | null;
+  noveltyScore: number | null;
+  coverageStatus: DiscoveryCoverageStatus;
+  asOf: string;
+  lookbackDays: number;
+  algorithmVersion: string;
+  embeddingModel: string;
+  dimension: number;
+  descriptorVersion: string;
+  revisionToken: string;
+  createdAt: string;
+  updatedAt: string;
+  bestPattern: DiscoveryBestPattern | null;
+  reviewReason: string | null;
+  reviewedAt: string | null;
+  draftPatternId: string | null;
+  draftVersionId: string | null;
+  members: DiscoveryCandidateMember[];
+}
+
+export interface CreateDraftFromCandidateResponse {
+  candidateId: string;
+  candidateStatus: DiscoveryCandidateStatus;
+  patternId: string;
+  versionId: string;
+  patternStatus: string;
+}

@@ -113,6 +113,9 @@ public sealed class QuotaAndConcurrencyGuard
     private readonly SemaphoreSlim _inferenceSemaphore;
     private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _ipWorkspaceCreates = new();
     private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceAnalysisStarts = new();
+    private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceDiscoveryScans = new();
+    private readonly ConcurrentDictionary<Guid, byte> _discoveryScanInFlight = new();
+    private readonly ConcurrentDictionary<Guid, byte> _discoveryDraftInFlight = new();
     private readonly Lock _globalLock = new();
     private DateOnly _globalBudgetDay = DateOnly.FromDateTime(DateTime.UtcNow);
     private int _globalDailyRequestsUsed;
@@ -254,6 +257,59 @@ public sealed class QuotaAndConcurrencyGuard
         return new ReleaseHandle(_inferenceSemaphore);
     }
 
+    public IDisposable AcquireDiscoveryScanSlotAndCheckRateLimit(Guid workspaceId, int maxScansPer10Minutes)
+    {
+        if (!_discoveryScanInFlight.TryAdd(workspaceId, 0))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status409Conflict,
+                "DISCOVERY_SCAN_IN_FLIGHT",
+                "Đang có lượt quét Discovery chạy trong workspace",
+                "Vui lòng đợi lượt quét hiện tại hoàn tất trước khi bắt đầu lượt mới.");
+        }
+
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var cutoff10m = now.AddMinutes(-10);
+            var list = _workspaceDiscoveryScans.GetOrAdd(workspaceId, _ => []);
+            lock (list)
+            {
+                list.RemoveAll(t => t < cutoff10m);
+                if (list.Count >= maxScansPer10Minutes)
+                {
+                    throw new ApiProblemException(
+                        StatusCodes.Status429TooManyRequests,
+                        "DISCOVERY_SCAN_RATE_LIMIT",
+                        "Vượt giới hạn tần suất quét Discovery",
+                        $"Workspace chỉ được quét tối đa {maxScansPer10Minutes} lần mỗi 10 phút.");
+                }
+                list.Add(now);
+            }
+
+            return new KeyReleaseHandle<Guid>(_discoveryScanInFlight, workspaceId);
+        }
+        catch
+        {
+            _discoveryScanInFlight.TryRemove(workspaceId, out _);
+            throw;
+        }
+    }
+
+    public IDisposable AcquireDiscoveryDraftSingleFlight(Guid candidateId)
+    {
+        if (!_discoveryDraftInFlight.TryAdd(candidateId, 0))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status409Conflict,
+                "DISCOVERY_DRAFT_IN_FLIGHT",
+                "Đang xử lý tạo bản nháp cho nhóm đề xuất này",
+                "Vui lòng đợi yêu cầu hiện tại hoàn tất.");
+        }
+
+        return new KeyReleaseHandle<Guid>(_discoveryDraftInFlight, candidateId);
+    }
+
     private void RollDayIfNeeded()
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -261,6 +317,19 @@ public sealed class QuotaAndConcurrencyGuard
         {
             _globalBudgetDay = today;
             _globalDailyRequestsUsed = 0;
+        }
+    }
+
+    private sealed class KeyReleaseHandle<TKey>(ConcurrentDictionary<TKey, byte> map, TKey key) : IDisposable
+        where TKey : notnull
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                map.TryRemove(key, out _);
+            }
         }
     }
 

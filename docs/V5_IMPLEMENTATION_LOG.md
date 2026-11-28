@@ -253,3 +253,28 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - Playwright E2E (`npm --prefix src/scamgraph-web run test:e2e`, built SPA on `127.0.0.1:5095`, `AI__Mode=mock`) → Exit `0`, **`3/3` passed (`10.0s`)**: `scamgraph-v4.spec.ts` (`4.8s`) + `scamgraph-v5.spec.ts` (`7.7s` full consumer/analyst/history/503/reset + `1.3s` responsive sweep across `320×568`, `360×800`, `390×844`, `768×1024`, `1024×768`, `1440×900`).
   - Live Docker Stack (`127.0.0.1:8088`, PG `17.12` + `gemini-3.5-flash-lite` + `gemini-embedding-001`): rebuilt cleanly with updated UX; 2-call live Gemini `/protect` check (`suspicious` + `no_clear_indicators` disclaimer, `leakedFields=[]`) → **`PASS_LIVE`** (`docs/screenshots/v5-ux/11-live-gemini-suspicious-{viewport,full}.png`).
   - Video note: `recordVideo` skipped gracefully because `ffmpeg` binary is not bundled in local `ms-playwright` cache; all required viewport and full-page screenshots captured and visually verified.
+
+---
+
+## Milestone M2.1.1 — Final Protect Correctness Fixes (`b9d4554`, `2026-11-28`)
+- **Status:** `PASS`
+- **Changes:**
+  - Separated historical card provenance badge (`active` / `superseded` / `revoked`) in `protectUtils.ts`, `KnowledgeMatch.tsx`, `ProtectDetailsAccordion.tsx`.
+  - Fixed failed-result privacy (`hasVerifiedRedactedSource`), draft vs history state isolation (`draftPendingReportId`), and separated neutral entity context (`"Thông tin được đề cập"`) in `EvidenceHighlights.tsx`.
+  - Verified `10/10` Vitest + `tsc -b && vite build` + `3/3` Playwright E2E; committed at `b9d4554`.
+
+---
+
+## Milestone M3 — Emerging Scam Discovery (`2026-11-28`)
+- **Status:** **`PASS` / `PASS_LIVE`** (`G3 = PASS`; `G1` remains `BLOCKED` pending public HTTPS staging & External E2E)
+- **Backend & Database:**
+  - Added `DiscoveryOptions` + validator (`ScamGraphOptions.cs`), enabled `Features:DiscoveryEnabled=true` (`appsettings.json`, `docker-compose.yml`, `.env.example`), added DTOs (`DiscoveryContracts.cs`), entities/constraints (`Entities.cs`, `ScamGraphDbContext.cs`), and additive EF Core migration `20261128130642_AddDiscoveryCandidates` (`discovery_candidates`, `discovery_candidate_reports`).
+  - Implemented deterministic complete-link clustering (`ReportClusteringService.cs`, `complete-link-v1`, 0 LLM calls during scan, `no_active_cards` vs `below_threshold` vs `409 DISCOVERY_COVERAGE_UNAVAILABLE`), scan rate-limit & concurrency single-flight (`QuotaAndConcurrencyGuard`), atomic single-transaction draft creation/linking (`PrepareDraftInternalAsync` + `PersistPreparedDraftInTransactionAsync` in `PatternLifecycleService.cs` & `DiscoveryReviewService.cs` with `FOR UPDATE` lock order `workspaces -> discovery_candidates -> patterns`), reset generation isolation (`WorkspaceDemoService.cs`), and 5 Analyst-only CSRF-protected endpoints (`/api/v1/discovery/*` in `Program.cs`).
+- **Frontend `/discovery`:**
+  - Updated `api/types.ts`, `api/client.ts`, `AppLayout.tsx` (Analyst-only nav gated by `discoveryEnabled`), `App.tsx` (`DiscoveryRouteGuard`), and created `pages/DiscoveryPage.tsx` + `features/discovery/{ScanControls,CandidateList,CandidateDetail,ReviewActions}.tsx` (decimal `0.xx` metrics with zero `%`, representative & grounded evidence quotes, control-member warning when `riskLevel !== 'suspicious'` or `exclusionChecks` matched, stale banner, `"Rà soát và tạo bản nháp"` → `/patterns?selected=...`).
+- **Verification Results:**
+  - `dotnet build ScamGraph.sln` → `0 Warning(s), 0 Error(s)`.
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION`: **`25/25` unit (`DiscoveryClusteringTests.cs`) + `16/16` integration (`DiscoveryIntegrationTests.cs` + `PostgresRealDbTests.cs` + `T22`, `0` failed, `0` skipped)**.
+  - `npm --prefix src/scamgraph-web run test && build`: **`14/14` Vitest passed** (`DiscoveryPage.test.tsx` + `ProtectPage` + `StatusBadges`), `tsc -b && vite build` `0` errors.
+  - Playwright E2E (`scamgraph-v4.spec.ts` + `scamgraph-v5.spec.ts` M2.1 + M3 Discovery): **`4/4` passed** (`10.0s`).
+  - Live Docker (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier `$0.00`): scanned 5 reports (3 task-scam + 1 police impersonation + 1 benign bank alert) → `1` cohesive cluster (`cohesion=0.8033`, `meanSimilarity=0.8102`, `coverageStatus=no_active_cards`) → generated & approved `PAT-001` → `/protect` matched unseen variant (`"Thủ đoạn tương tự"`). Screenshots in `docs/screenshots/v5-discovery/` & report [`docs/V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md).

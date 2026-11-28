@@ -8,6 +8,7 @@ import { ProtectPage } from './pages/ProtectPage';
 import { ReportIntakePage } from './pages/ReportIntakePage';
 import { InvestigationPage } from './pages/InvestigationPage';
 import { PatternsPage } from './pages/PatternsPage';
+import { DiscoveryPage } from './pages/DiscoveryPage';
 
 function HomeRedirect() {
   const { session } = useSession();
@@ -39,6 +40,49 @@ function ProtectRouteGuard() {
   return <ProtectPage />;
 }
 
+function DiscoveryRouteGuard() {
+  const { session } = useSession();
+  if (session && !(session.features?.discoveryEnabled ?? false)) {
+    return (
+      <Paper sx={{ maxWidth: 640, mx: 'auto', p: 3 }}>
+        <Stack spacing={2}>
+          <Alert severity="info">
+            Tính năng Khám phá thủ đoạn mới hiện đang tạm tắt theo cấu hình hệ thống.
+          </Alert>
+          <Typography variant="body2" color="text.secondary">
+            Bạn vẫn có thể điều tra các báo cáo và quản lý Pattern Card thủ công.
+          </Typography>
+          <div>
+            <Button component={RouterLink} to="/investigation" variant="contained">
+              Về Không gian điều tra
+            </Button>
+          </div>
+        </Stack>
+      </Paper>
+    );
+  }
+  if (session && session.role !== 'analyst') {
+    return (
+      <Paper sx={{ maxWidth: 640, mx: 'auto', p: 3 }}>
+        <Stack spacing={2}>
+          <Alert severity="warning">
+            Khu vực Khám phá thủ đoạn mới chỉ dành cho vai trò Chuyên viên phân tích (Analyst).
+          </Alert>
+          <Typography variant="body2" color="text.secondary">
+            Hãy chuyển sang vai trò Chuyên viên phân tích ở thanh công cụ phía trên để rà soát các cụm hành vi mới.
+          </Typography>
+          <div>
+            <Button component={RouterLink} to="/protect" variant="outlined">
+              Quay lại Kiểm tra trước giao dịch
+            </Button>
+          </div>
+        </Stack>
+      </Paper>
+    );
+  }
+  return <DiscoveryPage />;
+}
+
 function OperationalRoutes() {
   return (
     <ThemeProvider theme={operateTheme}>
@@ -47,6 +91,7 @@ function OperationalRoutes() {
         <Routes>
           <Route path="/report" element={<ReportIntakePage />} />
           <Route path="/investigation" element={<InvestigationPage />} />
+          <Route path="/discovery" element={<DiscoveryRouteGuard />} />
           <Route path="/patterns" element={<PatternsPage />} />
           <Route path="*" element={<HomeRedirect />} />
         </Routes>

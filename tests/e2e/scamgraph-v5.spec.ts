@@ -224,4 +224,97 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
       expect(brandBox!.x + brandBox!.width).toBeLessThanOrEqual(histBox!.x + 1);
     }
   });
+
+  test('M3 Analyst Discovery flow: empty /discovery -> scan 3 task-scam reports + benign control -> create draft -> approve -> Protect RAG match', async ({
+    page,
+  }) => {
+    const DISC_SHOT_DIR = path.resolve(process.cwd(), '../../docs/screenshots/v5-discovery');
+    fs.mkdirSync(DISC_SHOT_DIR, { recursive: true });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/protect');
+    await expect(page.getByRole('heading', { name: 'An tâm trước mỗi giao dịch.' })).toBeVisible();
+
+    // Switch to Analyst workspace via Demo menu
+    await page.getByRole('button', { name: /Mở menu chế độ Demo/i }).click();
+    await page.getByRole('button', { name: 'Không gian chuyên viên (Demo)' }).click();
+    await expect(page).toHaveURL(/\/investigation$/);
+
+    // Navigate to /discovery empty state
+    await page.getByRole('link', { name: 'Khám phá thủ đoạn mới' }).click();
+    await expect(page).toHaveURL(/\/discovery$/);
+    await expect(page.getByRole('heading', { name: 'Khám phá thủ đoạn mới' })).toBeVisible();
+    await expect(page.getByText(/Chưa có đề xuất khám phá nào/)).toBeVisible();
+
+    // Submit & analyze 3 task/commission synthetic scam reports + 1 benign notification on /report
+    await page.getByRole('link', { name: 'Tiếp nhận báo cáo' }).click();
+    await expect(page).toHaveURL(/\/report$/);
+
+    const reports = [
+      '[DỮ LIỆU GIẢ LẬP] Tuyển cộng tác viên làm nhiệm vụ chốt đơn ảo nhận hoa hồng 15%, yêu cầu nộp phí kích hoạt vào tài khoản DEMO_ACC_E2E_01.',
+      '[DỮ LIỆU GIẢ LẬP] Nhóm làm nhiệm vụ cộng tác viên nhận hoa hồng cao, bắt chuyển khoản phí kích hoạt tới DEMO_ACC_E2E_02.',
+      '[DỮ LIỆU GIẢ LẬP] Việc làm nhiệm vụ chốt đơn ảo hưởng hoa hồng theo cấp, phải chuyển khoản phí xác minh qua DEMO_ACC_E2E_03 mới rút tiền.',
+      '[DỮ LIỆU GIẢ LẬP] Thông báo từ ứng dụng chính thức: sao kê giao dịch hàng tháng đã được cập nhật, không yêu cầu chuyển phí hay gửi mã OTP.',
+    ];
+
+    for (let i = 0; i < reports.length; i++) {
+      const msg = reports[i];
+      await page.getByRole('textbox').fill(msg);
+      await page.getByRole('button', { name: 'Gửi & Phân tích báo cáo' }).click();
+      await expect(page.getByText(`Lịch sử báo cáo trong phiên (${i + 1})`)).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByRole('button', { name: 'Gửi & Phân tích báo cáo' })).toBeVisible({
+        timeout: 15_000,
+      });
+    }
+
+    // Return to /discovery & Scan
+    await page.getByRole('link', { name: 'Khám phá thủ đoạn mới' }).click();
+    await expect(page).toHaveURL(/\/discovery$/);
+    await page.getByRole('button', { name: 'Quét báo cáo' }).click();
+
+    await expect(page.getByText(/Đề xuất mới: 1/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Báo cáo đại diện')).toBeVisible();
+
+    // Verify no % probability formatting on Discovery view
+    const discoveryMain = await page.locator('main').innerText();
+    expect(discoveryMain).not.toMatch(/0\.\d+\s*%/);
+
+    // Create draft from discovered candidate -> navigates to /patterns?selected=...
+    await page
+      .getByPlaceholder(/Cụm 3 báo cáo cùng mô thức/)
+      .fill('Xác nhận cụm CTV nhiệm vụ đòi phí kích hoạt từ Discovery E2E.');
+    await page
+      .getByLabel(/Tôi đã đối chiếu bằng chứng trích dẫn nguồn/)
+      .check();
+    await page.getByRole('button', { name: 'Rà soát và tạo bản nháp' }).click();
+
+    await expect(page).toHaveURL(/\/patterns\?selected=/, { timeout: 15_000 });
+    await page.getByLabel(/Tôi xác nhận đã đối chiếu các báo cáo nguồn/).check();
+    await page
+      .getByPlaceholder(/Nhập lý do phê duyệt/)
+      .fill('Phê duyệt Pattern Card được phát hiện từ M3 Discovery.');
+    await page.getByRole('button', { name: /Phê duyệt & Phát hành v1/ }).click();
+    await expect(page.getByText(/Đã phê duyệt & tạo vector truy xuất RAG/)).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Switch back to Reporter & verify Protect matches unseen commission variant
+    await page.getByRole('button', { name: 'Người báo cáo' }).click();
+    await page.getByRole('link', { name: 'Kiểm tra trước giao dịch' }).click();
+    await expect(page).toHaveURL(/\/protect$/);
+
+    await page
+      .getByRole('textbox')
+      .fill(
+        '[DỮ LIỆU GIẢ LẬP] Tuyển cộng tác viên làm nhiệm vụ chuyển khoản nhận hoa hồng 20%, yêu cầu đóng phí kích hoạt tài khoản.'
+      );
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByRole('heading', { name: 'Thủ đoạn tương tự' })).toBeVisible();
+  });
 });

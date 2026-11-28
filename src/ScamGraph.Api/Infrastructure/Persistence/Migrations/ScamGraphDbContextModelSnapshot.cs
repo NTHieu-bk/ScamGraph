@@ -251,6 +251,177 @@ namespace ScamGraph.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("demo_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("ScamGraph.Api.Infrastructure.Persistence.DiscoveryCandidateEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActiveVersionsSnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("AlgorithmVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("AsOf")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("BestPatternId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("BestPatternSimilarity")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid?>("BestPatternVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Cohesion")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("ConfigSnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("CoverageStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DescriptorVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Dimension")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("DraftPatternId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DraftVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("LookbackDays")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("MeanSimilarity")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<double?>("NoveltyScore")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("RepresentativeReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedBySessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("WorkspaceGeneration")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "BestPatternId");
+
+                    b.HasIndex("WorkspaceId", "BestPatternVersionId");
+
+                    b.HasIndex("WorkspaceId", "DraftPatternId");
+
+                    b.HasIndex("WorkspaceId", "DraftVersionId")
+                        .IsUnique()
+                        .HasFilter("\"DraftVersionId\" IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "RepresentativeReportId");
+
+                    b.HasIndex("WorkspaceId", "Status", "CreatedAt");
+
+                    b.HasIndex("WorkspaceId", "WorkspaceGeneration", "Fingerprint")
+                        .IsUnique();
+
+                    b.ToTable("discovery_candidates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_discovery_candidates_best_pair", "(\"BestPatternId\" IS NULL AND \"BestPatternVersionId\" IS NULL) OR (\"BestPatternId\" IS NOT NULL AND \"BestPatternVersionId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_discovery_candidates_draft_pair", "(\"DraftPatternId\" IS NULL AND \"DraftVersionId\" IS NULL) OR (\"DraftPatternId\" IS NOT NULL AND \"DraftVersionId\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("ScamGraph.Api.Infrastructure.Persistence.DiscoveryCandidateReportEntity", b =>
+                {
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CandidateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AnalysisId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsRepresentative")
+                        .HasColumnType("boolean");
+
+                    b.Property<double>("SimilarityToMedoid")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("WorkspaceId", "CandidateId", "ReportId");
+
+                    b.HasIndex("WorkspaceId", "AnalysisId");
+
+                    b.HasIndex("WorkspaceId", "ReportId");
+
+                    b.ToTable("discovery_candidate_reports", (string)null);
+                });
+
             modelBuilder.Entity("ScamGraph.Api.Infrastructure.Persistence.EvidenceLinkEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -736,6 +907,70 @@ namespace ScamGraph.Api.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScamGraph.Api.Infrastructure.Persistence.DiscoveryCandidateEntity", b =>
+                {
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.WorkspaceEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.PatternCardEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "BestPatternId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.PatternVersionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "BestPatternVersionId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.PatternCardEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "DraftPatternId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.PatternVersionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "DraftVersionId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.ReportEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "RepresentativeReportId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScamGraph.Api.Infrastructure.Persistence.DiscoveryCandidateReportEntity", b =>
+                {
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.AnalysisEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "AnalysisId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.DiscoveryCandidateEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "CandidateId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ScamGraph.Api.Infrastructure.Persistence.ReportEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReportId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

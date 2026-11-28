@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ScamGraph.Api.Contracts;
+using ScamGraph.Api.Features.Discovery;
 using ScamGraph.Api.Features.Evidence;
 using ScamGraph.Api.Features.Patterns;
 using ScamGraph.Api.Features.Reports;
@@ -40,6 +41,10 @@ builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.SectionName));
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
 builder.Services.Configure<FeatureFlagsOptions>(builder.Configuration.GetSection(FeatureFlagsOptions.SectionName));
+builder.Services.AddOptions<DiscoveryOptions>()
+    .Bind(builder.Configuration.GetSection(DiscoveryOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<DiscoveryOptions>, DiscoveryOptionsValidator>();
 
 builder.Services.AddDbContext<ScamGraphDbContext>((sp, options) =>
 {
@@ -95,6 +100,9 @@ builder.Services.AddScoped<WorkspaceDemoService>();
 builder.Services.AddScoped<ReportAnalysisWorkflowService>();
 builder.Services.AddScoped<SimilarityAndEvidenceService>();
 builder.Services.AddScoped<PatternLifecycleService>();
+builder.Services.AddSingleton<ReportClusteringService>();
+builder.Services.AddScoped<EmergingPatternService>();
+builder.Services.AddScoped<DiscoveryReviewService>();
 
 var app = builder.Build();
 
@@ -246,6 +254,27 @@ v1.MapPost("/patterns/{id:guid}/revisions", async (Guid id, CreatePatternRevisio
 
 v1.MapPost("/patterns/{id:guid}/revoke", async (Guid id, RevokePatternCardRequest req, PatternLifecycleService svc, CancellationToken ct) =>
     Results.Ok(await svc.RevokeCardAsync(id, req, ct)));
+
+// Emerging Scam Discovery (M3, Analyst-only + Features:DiscoveryEnabled)
+v1.MapPost("/discovery/scan", async (DiscoveryScanRequest? req, EmergingPatternService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ScanWorkspaceAsync(req, ct)));
+
+v1.MapGet("/discovery/candidates", async (string? status, int? page, int? pageSize, DiscoveryReviewService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ListCandidatesAsync(status, page ?? 1, pageSize ?? 20, ct)));
+
+v1.MapGet("/discovery/candidates/{id:guid}", async (Guid id, DiscoveryReviewService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetCandidateDetailAsync(id, ct)));
+
+v1.MapPost("/discovery/candidates/{id:guid}/dismiss", async (Guid id, DismissDiscoveryCandidateRequest req, DiscoveryReviewService svc, CancellationToken ct) =>
+    Results.Ok(await svc.DismissCandidateAsync(id, req, ct)));
+
+v1.MapPost("/discovery/candidates/{id:guid}/create-draft", async (Guid id, CreateDraftFromCandidateRequest req, DiscoveryReviewService svc, CancellationToken ct) =>
+{
+    var (res, createdNew) = await svc.CreateDraftFromCandidateAsync(id, req, ct);
+    return createdNew
+        ? Results.Created($"/api/v1/patterns/{res.PatternId}", res)
+        : Results.Ok(res);
+});
 
 // SPA fallback for React Router routes (/report, /investigation, /patterns)
 app.MapFallbackToFile("index.html");

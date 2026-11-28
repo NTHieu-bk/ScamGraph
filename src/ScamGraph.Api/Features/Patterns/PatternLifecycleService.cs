@@ -39,6 +39,28 @@ public sealed class PatternLifecycleService(
             throw new ApiProblemException(422, "INVALID_SOURCE_REPORTS", "Danh sách báo cáo nguồn không hợp lệ", "Cần chọn từ 1 đến 10 báo cáo đã phân tích để tạo Pattern Card nháp.");
         }
 
+        var prepared = await PrepareDraftInternalAsync(workspaceId, sourceIds, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        if (isPg)
+        {
+            await db.Workspaces
+                .FromSqlInterpolated($"SELECT * FROM workspaces WHERE \"Id\" = {workspaceId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var persisted = await PersistPreparedDraftInTransactionAsync(workspaceId, initialGeneration, prepared, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await GetPatternDetailAsync(persisted.CardId, ct);
+    }
+
+    internal async Task<PreparedPatternDraft> PrepareDraftInternalAsync(
+        Guid workspaceId,
+        List<Guid> sourceIds,
+        CancellationToken ct)
+    {
         var sourceInputs = await LoadVerifiedSourceInputsAsync(workspaceId, sourceIds, ct);
 
         await quotaGuard.CheckAndReserveBillableOperationAsync(db, workspaceId, ct);
@@ -46,17 +68,53 @@ public sealed class PatternLifecycleService(
 
         var draftAi = await draftService.ProposeAsync(new DraftAiInput(sourceInputs), ct);
         var sanitizedContent = ValidateAndNormalizePatternContent(draftAi.ProposedContent, sourceInputs);
+        var expectedPairs = sourceInputs.ToDictionary(s => s.ReportId, s => s.AnalysisId);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await EnsureWorkspaceGenerationUnchangedAsync(workspaceId, initialGeneration, ct);
+        return new PreparedPatternDraft(sourceIds, sanitizedContent, expectedPairs);
+    }
 
-        // Re-verify source reports still exist in workspace before commit
-        var stillValidSources = await LoadVerifiedSourceInputsAsync(workspaceId, sourceIds, ct);
-        sanitizedContent = ValidateAndNormalizePatternContent(sanitizedContent, stillValidSources);
+    internal async Task<PersistedPatternDraft> PersistPreparedDraftInTransactionAsync(
+        Guid workspaceId,
+        int expectedGeneration,
+        PreparedPatternDraft prepared,
+        CancellationToken ct)
+    {
+        await EnsureWorkspaceGenerationUnchangedAsync(workspaceId, expectedGeneration, ct);
+
+        var stillValidSources = await LoadVerifiedSourceInputsAsync(workspaceId, prepared.SourceIds, ct);
+        foreach (var src in stillValidSources)
+        {
+            if (!prepared.ExpectedAnalysisByReport.TryGetValue(src.ReportId, out var expectedAnalysisId) ||
+                src.AnalysisId != expectedAnalysisId)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status409Conflict,
+                    "SOURCE_ANALYSIS_CHANGED",
+                    "Kết quả phân tích của báo cáo nguồn đã thay đổi",
+                    "Một hoặc nhiều báo cáo nguồn vừa có lượt phân tích mới hơn trong khi tạo bản nháp. Vui lòng thử lại trên dữ liệu mới nhất.");
+            }
+        }
+
+        var sanitizedContent = ValidateAndNormalizePatternContent(prepared.Content, stillValidSources);
 
         var now = DateTimeOffset.UtcNow;
-        var existingCardCount = await db.PatternCards.CountAsync(c => c.WorkspaceId == workspaceId, ct);
-        var cardCode = $"PAT-{(existingCardCount + 1):D3}";
+        var existingCodes = await db.PatternCards.AsNoTracking()
+            .Where(c => c.WorkspaceId == workspaceId)
+            .Select(c => c.Code)
+            .ToListAsync(ct);
+
+        var maxNum = 0;
+        foreach (var code in existingCodes)
+        {
+            if (code.StartsWith("PAT-", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(code[4..], out var parsed) &&
+                parsed > maxNum)
+            {
+                maxNum = parsed;
+            }
+        }
+
+        var cardCode = $"PAT-{(maxNum + 1):D3}";
         var cardId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
 
@@ -114,10 +172,18 @@ public sealed class PatternLifecycleService(
             CreatedAt = now
         });
 
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return await GetPatternDetailAsync(cardId, ct);
+        return new PersistedPatternDraft(cardId, versionId, cardCode);
     }
+
+    internal sealed record PreparedPatternDraft(
+        List<Guid> SourceIds,
+        PatternContentDto Content,
+        Dictionary<Guid, Guid> ExpectedAnalysisByReport);
+
+    internal sealed record PersistedPatternDraft(
+        Guid CardId,
+        Guid VersionId,
+        string CardCode);
 
     public async Task<PagedResponse<PatternCardListItemDto>> ListPatternsAsync(
         string? statusFilter,

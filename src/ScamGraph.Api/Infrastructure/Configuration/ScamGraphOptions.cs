@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+
 namespace ScamGraph.Api.Infrastructure.Configuration;
 
 public sealed class DatabaseOptions
@@ -49,7 +51,58 @@ public sealed class FeatureFlagsOptions
 {
     public const string SectionName = "Features";
     public bool ProtectEnabled { get; set; } = true;
-    public bool DiscoveryEnabled { get; set; } = false;
+    public bool DiscoveryEnabled { get; set; } = true;
     public bool DashboardEnabled { get; set; } = false;
     public bool ImageInputEnabled { get; set; } = false;
+}
+
+public sealed class DiscoveryOptions
+{
+    public const string SectionName = "Discovery";
+    public int DefaultLookbackDays { get; set; } = 7;
+    public int MaxLookbackDays { get; set; } = 30;
+    public int MaxReports { get; set; } = 200;
+    public int MinClusterSize { get; set; } = 3;
+    public int MaxClusterSize { get; set; } = 10;
+    public double IntraClusterThreshold { get; set; } = 0.78;
+    public double PatternCoverageThreshold { get; set; } = 0.65;
+    public int MinSuspiciousMembers { get; set; } = 2;
+    public int MinGroundedMembers { get; set; } = 2;
+    public int MaxCandidatesPerScan { get; set; } = 20;
+    public int MaxScansPer10Minutes { get; set; } = 3;
+    public int MaxActiveCardsForCoverage { get; set; } = 200;
+    public string AlgorithmVersion { get; set; } = "complete-link-v1";
+}
+
+public sealed class DiscoveryOptionsValidator : IValidateOptions<DiscoveryOptions>
+{
+    public ValidateOptionsResult Validate(string? name, DiscoveryOptions opts)
+    {
+        if (opts.MaxLookbackDays is < 1 or > 30)
+            return ValidateOptionsResult.Fail("Discovery:MaxLookbackDays must be between 1 and 30.");
+        if (opts.DefaultLookbackDays < 1 || opts.DefaultLookbackDays > opts.MaxLookbackDays)
+            return ValidateOptionsResult.Fail("Discovery:DefaultLookbackDays must be between 1 and MaxLookbackDays.");
+        if (opts.MaxReports is < 20 or > 200)
+            return ValidateOptionsResult.Fail("Discovery:MaxReports must be between 20 and 200.");
+        if (opts.MinClusterSize < 3 || opts.MinClusterSize > opts.MaxClusterSize || opts.MaxClusterSize > 10)
+            return ValidateOptionsResult.Fail("Discovery requires 3 <= MinClusterSize <= MaxClusterSize <= 10.");
+        if (!double.IsFinite(opts.IntraClusterThreshold) || opts.IntraClusterThreshold is < 0.0 or > 1.0)
+            return ValidateOptionsResult.Fail("Discovery:IntraClusterThreshold must be finite within [0, 1].");
+        if (!double.IsFinite(opts.PatternCoverageThreshold) || opts.PatternCoverageThreshold is < 0.0 or > 1.0)
+            return ValidateOptionsResult.Fail("Discovery:PatternCoverageThreshold must be finite within [0, 1].");
+        if (opts.MinSuspiciousMembers < 1 || opts.MinSuspiciousMembers > opts.MinClusterSize)
+            return ValidateOptionsResult.Fail("Discovery:MinSuspiciousMembers must be between 1 and MinClusterSize.");
+        if (opts.MinGroundedMembers < 1 || opts.MinGroundedMembers > opts.MinClusterSize)
+            return ValidateOptionsResult.Fail("Discovery:MinGroundedMembers must be between 1 and MinClusterSize.");
+        if (opts.MaxCandidatesPerScan is < 1 or > 50)
+            return ValidateOptionsResult.Fail("Discovery:MaxCandidatesPerScan must be between 1 and 50.");
+        if (opts.MaxScansPer10Minutes is < 1 or > 60)
+            return ValidateOptionsResult.Fail("Discovery:MaxScansPer10Minutes must be between 1 and 60.");
+        if (opts.MaxActiveCardsForCoverage is < 10 or > 500)
+            return ValidateOptionsResult.Fail("Discovery:MaxActiveCardsForCoverage must be between 10 and 500.");
+        if (string.IsNullOrWhiteSpace(opts.AlgorithmVersion))
+            return ValidateOptionsResult.Fail("Discovery:AlgorithmVersion is required.");
+
+        return ValidateOptionsResult.Success;
+    }
 }

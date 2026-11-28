@@ -23,6 +23,7 @@ import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import ManageSearchRoundedIcon from '@mui/icons-material/ManageSearchRounded';
 import StyleOutlinedIcon from '@mui/icons-material/StyleOutlined';
+import AutoAwesomeMotionOutlinedIcon from '@mui/icons-material/AutoAwesomeMotionOutlined';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../context/SessionContext';
 import type { UserRole } from '../api/types';
@@ -69,6 +70,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   const protectEnabled = session?.features?.protectEnabled ?? true;
+  const discoveryEnabled = session?.features?.discoveryEnabled ?? false;
   const navItems = [
     ...(protectEnabled
       ? [{ to: '/protect', label: 'Kiểm tra trước giao dịch', icon: <VerifiedUserOutlinedIcon fontSize="small" /> }]
@@ -77,6 +79,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     ...(session?.role === 'analyst'
       ? [
           { to: '/investigation', label: 'Không gian điều tra', icon: <ManageSearchRoundedIcon fontSize="small" /> },
+          ...(discoveryEnabled
+            ? [{ to: '/discovery', label: 'Khám phá thủ đoạn mới', icon: <AutoAwesomeMotionOutlinedIcon fontSize="small" /> }]
+            : []),
           { to: '/patterns', label: 'Tri thức Pattern Card', icon: <StyleOutlinedIcon fontSize="small" /> },
         ]
       : []),
@@ -125,6 +130,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       size="small"
                       startIcon={item.icon}
                       sx={{
+                        px: 1.1,
+                        fontSize: '0.8125rem',
+                        whiteSpace: 'nowrap',
                         color: active ? '#1D4ED8' : '#334155',
                         bgcolor: active ? '#EFF6FF' : 'transparent',
                         border: active ? '1px solid #BFDBFE' : '1px solid transparent',

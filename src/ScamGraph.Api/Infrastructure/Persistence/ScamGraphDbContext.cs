@@ -19,6 +19,8 @@ public sealed class ScamGraphDbContext(DbContextOptions<ScamGraphDbContext> opti
     public DbSet<AnalysisPatternRefEntity> AnalysisPatternRefs => Set<AnalysisPatternRefEntity>();
     public DbSet<AuditEventEntity> AuditEvents => Set<AuditEventEntity>();
     public DbSet<GlobalQuotaCounterEntity> GlobalQuotaCounters => Set<GlobalQuotaCounterEntity>();
+    public DbSet<DiscoveryCandidateEntity> DiscoveryCandidates => Set<DiscoveryCandidateEntity>();
+    public DbSet<DiscoveryCandidateReportEntity> DiscoveryCandidateReports => Set<DiscoveryCandidateReportEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -277,6 +279,93 @@ public sealed class ScamGraphDbContext(DbContextOptions<ScamGraphDbContext> opti
             b.ToTable("global_quota_counters");
             b.HasKey(x => x.QuotaDay);
             b.Property(x => x.QuotaDay).HasMaxLength(16).IsRequired();
+        });
+
+        modelBuilder.Entity<DiscoveryCandidateEntity>(b =>
+        {
+            b.ToTable("discovery_candidates", t =>
+            {
+                t.HasCheckConstraint(
+                    "CK_discovery_candidates_best_pair",
+                    "(\"BestPatternId\" IS NULL AND \"BestPatternVersionId\" IS NULL) OR (\"BestPatternId\" IS NOT NULL AND \"BestPatternVersionId\" IS NOT NULL)");
+                t.HasCheckConstraint(
+                    "CK_discovery_candidates_draft_pair",
+                    "(\"DraftPatternId\" IS NULL AND \"DraftVersionId\" IS NULL) OR (\"DraftPatternId\" IS NOT NULL AND \"DraftVersionId\" IS NOT NULL)");
+            });
+            b.HasKey(x => x.Id);
+            b.HasAlternateKey(x => new { x.WorkspaceId, x.Id });
+            b.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+            b.Property(x => x.Status).HasMaxLength(24).IsRequired();
+            b.Property(x => x.RevisionToken).HasMaxLength(128).IsRequired().IsConcurrencyToken();
+            b.Property(x => x.Summary).HasMaxLength(1000).IsRequired();
+            b.Property(x => x.CoverageStatus).HasMaxLength(32).IsRequired();
+            b.Property(x => x.Model).HasMaxLength(128).IsRequired();
+            b.Property(x => x.DescriptorVersion).HasMaxLength(32).IsRequired();
+            b.Property(x => x.AlgorithmVersion).HasMaxLength(32).IsRequired();
+            b.Property(x => x.ConfigSnapshotJson).HasMaxLength(2000).IsRequired();
+            b.Property(x => x.ActiveVersionsSnapshotJson).HasMaxLength(4000).IsRequired();
+            b.Property(x => x.ReviewReason).HasMaxLength(1000);
+
+            b.HasIndex(x => new { x.WorkspaceId, x.WorkspaceGeneration, x.Fingerprint }).IsUnique();
+            b.HasIndex(x => new { x.WorkspaceId, x.Status, x.CreatedAt });
+            b.HasIndex(x => new { x.WorkspaceId, x.DraftVersionId })
+                .IsUnique()
+                .HasFilter("\"DraftVersionId\" IS NOT NULL");
+
+            b.HasOne<WorkspaceEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<ReportEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.RepresentativeReportId })
+                .HasPrincipalKey(r => new { r.WorkspaceId, r.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PatternCardEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.BestPatternId })
+                .HasPrincipalKey(p => new { p.WorkspaceId, p.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PatternVersionEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.BestPatternVersionId })
+                .HasPrincipalKey(v => new { v.WorkspaceId, v.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PatternCardEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.DraftPatternId })
+                .HasPrincipalKey(p => new { p.WorkspaceId, p.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PatternVersionEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.DraftVersionId })
+                .HasPrincipalKey(v => new { v.WorkspaceId, v.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DiscoveryCandidateReportEntity>(b =>
+        {
+            b.ToTable("discovery_candidate_reports");
+            b.HasKey(x => new { x.WorkspaceId, x.CandidateId, x.ReportId });
+            b.HasOne<DiscoveryCandidateEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.CandidateId })
+                .HasPrincipalKey(c => new { c.WorkspaceId, c.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<ReportEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.ReportId })
+                .HasPrincipalKey(r => new { r.WorkspaceId, r.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<AnalysisEntity>()
+                .WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.AnalysisId })
+                .HasPrincipalKey(a => new { a.WorkspaceId, a.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         if (!isPostgres)
