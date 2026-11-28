@@ -33,8 +33,9 @@ Baseline Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (branch `main`, sync
 |---|---|---|---|---|
 | **M0** | Audit repo, đồng bộ spec, chạy baseline offline, ghi blockers | — | **G0** | `PASS` (Owner phê duyệt `7e708a5`) |
 | **M1** | Live Gemini Free Tier + PostgreSQL 17 `pgvector` + V4 Eval live + Staging HTTPS | M0 | **G1** | `BLOCKED` (`M1.0`–`M1.4` `PASS` / `PASS_LIVE`; còn **`M1.5` Staging HTTPS & External E2E** theo [`V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md)) |
-| **M2** | **ScamGraph Protect** (text-first mobile UI, feature flags, tái sử dụng API V4) | M0 *(Owner phê duyệt chạy trước M1.5)* | **G2** | **`PASS` / `PASS_LIVE`** (đã hoàn tất & xác minh unit, PG integration, Playwright V4+V5, và live Gemini smoke) |
-| **M3** | **Emerging Scam Discovery** (complete-link clustering, schema + migration, atomic draft) | M2 | **G3** | `NOT_RUN` (đợi Owner review M2 trước khi triển khai) |
+| **M2** | **ScamGraph Protect** (text-first mobile UI, feature flags, tái sử dụng API V4) | M0 *(Owner phê duyệt chạy trước M1.5)* | **G2** | **`PASS` / `PASS_LIVE`** (đã hoàn tất chức năng & xác minh unit, PG integration, Playwright V4+V5, và live Gemini smoke) |
+| **M2.1** | **ScamGraph Protect — Consumer UX Redesign** (layout & theme tím `#6D28D9` tách biệt, 3-state `Input→Analyzing→Result`, Việt hóa chỉ dấu, History drawer, Demo menu, fix state/focus) | M2 | **G2.1** | **`PENDING_OWNER_REVIEW`** (mã nguồn, [`V5_UX_REDESIGN_SPEC.md`](./V5_UX_REDESIGN_SPEC.md), 6-viewport E2E, live Gemini & `docs/screenshots/v5-ux/` hoàn tất; chờ Owner duyệt ảnh chụp trước M3) |
+| **M3** | **Emerging Scam Discovery** (complete-link clustering, schema + migration, atomic draft) | M2.1 | **G3** | `NOT_RUN` (đợi Owner review M2.1 trước khi triển khai) |
 | **M4** | **Fraud Intelligence Workspace** (`/workspace` dashboard 100% SQL aggregates) | M3 | **G4** | `NOT_RUN` |
 | **M5** | **Multimodal Screenshot Input** (tùy chọn, feature-flagged, 2 MiB endpoint cap) | M2 (sau M3/M4) | **G5** | `OPTIONAL / NOT_RUN` |
 | **M6** | Evaluation (frozen config + V5 tasks), security/privacy/a11y, E2E | M2–M4 (+M5 nếu bật) | **G6** | `NOT_RUN` (kèm backlog 5 mục benchmark tại [`V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md)) |

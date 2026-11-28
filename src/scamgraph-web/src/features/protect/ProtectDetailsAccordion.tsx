@@ -1,0 +1,187 @@
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Box,
+  Chip,
+  Divider,
+  Stack,
+  Typography,
+} from '@mui/material';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import { HighlightedSourceText } from '../../components/StatusBadges';
+import {
+  getOutcomeMeta,
+  localizeIndicatorKind,
+  localizeUnknownOrCondition,
+  type SafeProtectResult,
+} from './protectUtils';
+
+interface ProtectDetailsAccordionProps {
+  result: SafeProtectResult;
+}
+
+export function ProtectDetailsAccordion({ result }: ProtectDetailsAccordionProps) {
+  const assessment = result.assessment;
+  const groundedIndicators = (assessment?.matchedIndicators ?? []).filter(
+    (i) => i.groundedInSource && i.spanStart !== null && i.spanLength !== null && i.spanLength > 0
+  );
+  const highlights = groundedIndicators.map((i) => ({
+    start: i.spanStart as number,
+    length: i.spanLength as number,
+    label: localizeIndicatorKind(i.kind).label,
+    tone: localizeIndicatorKind(i.kind).isNeutralMention ? ('entity' as const) : ('warn' as const),
+  }));
+
+  const knowledgeStatusText = !assessment
+    ? 'Chưa hoàn tất đối chiếu tri thức.'
+    : assessment.knowledgeStatus === 'matched'
+      ? `Có ${assessment.patternCitations.length} mẫu thủ đoạn tương tự được trích dẫn.`
+      : assessment.knowledgeStatus === 'unavailable'
+        ? 'Kho tri thức tạm gián đoạn khi phân tích lượt này.'
+        : 'Chưa khớp mẫu thủ đoạn nào trong kho tri thức đã phê duyệt.';
+
+  return (
+    <Accordion
+      disableGutters
+      elevation={0}
+      sx={{
+        borderRadius: '20px !important',
+        border: '1px solid #E5E7EB',
+        bgcolor: '#FFFFFF',
+        boxShadow: '0 4px 20px rgba(15, 23, 42, 0.04)',
+        '&::before': { display: 'none' },
+      }}
+    >
+      <AccordionSummary
+        expandIcon={<ExpandMoreRoundedIcon />}
+        aria-controls="protect-analysis-details-content"
+        id="protect-analysis-details-header"
+        sx={{ minHeight: 56, px: { xs: 2.25, sm: 3 } }}
+      >
+        <Typography variant="subtitle1" sx={{ fontWeight: 700, color: 'text.primary' }}>
+          Xem chi tiết phân tích
+        </Typography>
+      </AccordionSummary>
+
+      <AccordionDetails
+        id="protect-analysis-details-content"
+        sx={{ px: { xs: 2.25, sm: 3 }, pb: 3, pt: 0 }}
+      >
+        <Stack spacing={2.25}>
+          <Divider />
+
+          {assessment && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Tóm tắt đầy đủ từ AI
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {assessment.summary || getOutcomeMeta(assessment.riskLevel).defaultExplanation}
+              </Typography>
+            </Box>
+          )}
+
+          <Box>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+              Nội dung đã che thông tin nhạy cảm
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+              Số điện thoại, số tài khoản hoặc định danh cá nhân (nếu có) đã được ẩn bớt trước khi lưu.
+            </Typography>
+            <Box
+              sx={{
+                p: 1.75,
+                borderRadius: 2.5,
+                bgcolor: '#F8F9FC',
+                border: '1px solid #E5E7EB',
+              }}
+            >
+              <HighlightedSourceText text={result.sourceTextRedacted} highlights={highlights} />
+            </Box>
+          </Box>
+
+          {assessment && assessment.exclusionChecks.length > 0 && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>
+                Đối chiếu dấu hiệu ngoại lệ an toàn
+              </Typography>
+              <Stack spacing={1}>
+                {assessment.exclusionChecks.map((check, i) => (
+                  <Box
+                    key={`${check.condition}-${i}`}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 2.5,
+                      bgcolor: '#F8F9FC',
+                      border: '1px solid #E5E7EB',
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {localizeUnknownOrCondition(check.condition)} —{' '}
+                      <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+                        {check.status === 'matched'
+                          ? 'Phù hợp dấu hiệu loại trừ'
+                          : check.status === 'not_matched'
+                            ? 'Không đáp ứng điều kiện an toàn'
+                            : 'Chưa xác định'}
+                      </Box>
+                    </Typography>
+                    {check.rationale && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                        {check.rationale}
+                      </Typography>
+                    )}
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+          )}
+
+          {assessment && assessment.unknowns.length > 0 && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Thông tin chưa thể xác định
+              </Typography>
+              <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }}>
+                {assessment.unknowns.map((u, idx) => (
+                  <Typography key={idx} component="li" variant="body2" color="text.secondary">
+                    {localizeUnknownOrCondition(u)}
+                  </Typography>
+                ))}
+              </Stack>
+            </Box>
+          )}
+
+          <Box>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+              Nguồn gốc đối chiếu tri thức
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {knowledgeStatusText}
+            </Typography>
+            {assessment && assessment.patternCitations.length > 0 && (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                {assessment.patternCitations.map((c, idx) => (
+                  <Chip
+                    key={`${c.patternCode}-${c.versionNo}-${idx}`}
+                    size="small"
+                    variant="outlined"
+                    color={c.cardCurrentStatus === 'revoked' ? 'warning' : 'primary'}
+                    label={`${c.patternCode} · v${c.versionNo} (${
+                      c.cardCurrentStatus === 'revoked' ? 'Đã thu hồi' : 'Đang hiệu lực'
+                    })`}
+                  />
+                ))}
+              </Stack>
+            )}
+          </Box>
+
+          <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.6 }}>
+            Giới hạn phân tích: Kết quả được AI suy luận dựa trên nội dung văn bản đã gửi và tri thức hiện có tại thời điểm kiểm tra. Luôn xác minh trực tiếp qua tổng đài hoặc ứng dụng chính thức trước khi chuyển tiền.
+          </Typography>
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
+}

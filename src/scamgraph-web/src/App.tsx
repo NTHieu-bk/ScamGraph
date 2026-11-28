@@ -3,6 +3,7 @@ import { Alert, Button, CssBaseline, Paper, Stack, ThemeProvider, Typography } f
 import { operateTheme } from './theme';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { AppLayout } from './components/AppLayout';
+import { ProtectLayout } from './features/protect/ProtectLayout';
 import { ProtectPage } from './pages/ProtectPage';
 import { ReportIntakePage } from './pages/ReportIntakePage';
 import { InvestigationPage } from './pages/InvestigationPage';
@@ -18,13 +19,13 @@ function ProtectRouteGuard() {
   const { session } = useSession();
   if (session && session.features && !session.features.protectEnabled) {
     return (
-      <Paper elevation={0} sx={{ maxWidth: 680, mx: 'auto', p: 3, borderRadius: 2.5, border: '1px solid', borderColor: 'divider' }}>
+      <Paper sx={{ maxWidth: 640, mx: 'auto', p: 3 }}>
         <Stack spacing={2}>
           <Alert severity="info">
-            Module ScamGraph Protect hiện đang tạm tắt theo cấu hình hệ thống (`Features:ProtectEnabled=false`).
+            Trải nghiệm ScamGraph Protect hiện đang tạm tắt theo cấu hình hệ thống.
           </Alert>
           <Typography variant="body2" color="text.secondary">
-            Bạn vẫn có thể gửi và theo dõi báo cáo qua luồng tiếp nhận chuẩn của ScamGraph.
+            Bạn vẫn có thể gửi và theo dõi báo cáo qua luồng Tiếp nhận báo cáo chuẩn của ScamGraph.
           </Typography>
           <div>
             <Button component={RouterLink} to="/report" variant="contained">
@@ -38,24 +39,39 @@ function ProtectRouteGuard() {
   return <ProtectPage />;
 }
 
-export function App() {
+function OperationalRoutes() {
   return (
     <ThemeProvider theme={operateTheme}>
       <CssBaseline />
-      <BrowserRouter>
-        <SessionProvider>
-          <AppLayout>
-            <Routes>
-              <Route path="/" element={<HomeRedirect />} />
-              <Route path="/protect" element={<ProtectRouteGuard />} />
-              <Route path="/report" element={<ReportIntakePage />} />
-              <Route path="/investigation" element={<InvestigationPage />} />
-              <Route path="/patterns" element={<PatternsPage />} />
-              <Route path="*" element={<HomeRedirect />} />
-            </Routes>
-          </AppLayout>
-        </SessionProvider>
-      </BrowserRouter>
+      <AppLayout>
+        <Routes>
+          <Route path="/report" element={<ReportIntakePage />} />
+          <Route path="/investigation" element={<InvestigationPage />} />
+          <Route path="/patterns" element={<PatternsPage />} />
+          <Route path="*" element={<HomeRedirect />} />
+        </Routes>
+      </AppLayout>
     </ThemeProvider>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <SessionProvider>
+        <Routes>
+          <Route path="/" element={<HomeRedirect />} />
+          <Route
+            path="/protect"
+            element={
+              <ProtectLayout>
+                <ProtectRouteGuard />
+              </ProtectLayout>
+            }
+          />
+          <Route path="/*" element={<OperationalRoutes />} />
+        </Routes>
+      </SessionProvider>
+    </BrowserRouter>
   );
 }

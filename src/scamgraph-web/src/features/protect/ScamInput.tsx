@@ -4,16 +4,18 @@ import {
   Box,
   Button,
   Checkbox,
-  Chip,
-  CircularProgress,
   FormControlLabel,
+  Grid2 as Grid,
   Paper,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
+import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { ProtectShieldIllustration } from './ProtectShieldIllustration';
 import { MAX_PROTECT_TEXT_LENGTH, PROTECT_SCENARIOS } from './protectUtils';
 
 interface ScamInputProps {
@@ -45,150 +47,230 @@ export function ScamInput({
   const overLimit = charCount > MAX_PROTECT_TEXT_LENGTH;
 
   return (
-    <Paper
-      component="form"
-      onSubmit={onSubmit}
-      elevation={0}
-      sx={{
-        p: { xs: 2, sm: 3 },
-        borderRadius: 2.5,
-        border: '1px solid',
-        borderColor: 'divider',
-        bgcolor: '#FFFFFF',
-      }}
-    >
-      <Stack spacing={2}>
-        <Box>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
-            <Typography variant="h6" component="label" htmlFor="protect-message-input" sx={{ fontWeight: 700 }}>
-              Dán tin nhắn hoặc nội dung yêu cầu chuyển tiền
-            </Typography>
-            <Typography
-              variant="caption"
-              color={overLimit ? 'error.main' : 'text.secondary'}
-              sx={{ fontWeight: 600 }}
-            >
-              {charCount.toLocaleString('vi-VN')} / {MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự
-            </Typography>
-          </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Dữ liệu nhạy cảm (số điện thoại, tài khoản ngân hàng, email...) sẽ được ẩn tự động trước khi lưu và phân tích.
-          </Typography>
-        </Box>
+    <Stack spacing={{ xs: 2.5, md: 3.5 }}>
+      {/* Mobile-compact, desktop-clear intro */}
+      <Box sx={{ maxWidth: 680 }}>
+        <Typography variant="h1" component="h1" color="text.primary">
+          An tâm trước mỗi giao dịch.
+        </Typography>
+        <Typography
+          variant="body1"
+          color="text.secondary"
+          sx={{ mt: 1, fontSize: { xs: '0.96rem', sm: '1.05rem' } }}
+        >
+          Kiểm tra tin nhắn và yêu cầu chuyển tiền đáng ngờ với sự hỗ trợ của AI.
+        </Typography>
+      </Box>
 
-        <TextField
-          id="protect-message-input"
-          multiline
-          minRows={5}
-          maxRows={12}
-          fullWidth
-          disabled={submitting || disabled}
-          value={text}
-          onChange={(e) => onTextChange(e.target.value)}
-          error={overLimit}
-          placeholder="Ví dụ: Tin nhắn báo đơn hàng lỗi cần chuyển phí xác minh, người thân mượn tiền gấp qua số tài khoản lạ, hoặc liên kết yêu cầu nhập OTP..."
-          inputProps={{
-            'aria-label': 'Nội dung tin nhắn hoặc yêu cầu chuyển tiền cần kiểm tra',
-          }}
-        />
+      <Grid container spacing={3} alignItems="flex-start">
+        <Grid size={{ xs: 12, md: 7.5 }}>
+          <Paper component="form" onSubmit={onSubmit} sx={{ p: { xs: 2.25, sm: 3.25 } }}>
+            <Stack spacing={2.25}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
+                <Typography variant="h3" component="h2" color="text.primary">
+                  Bạn nhận được tin nhắn đáng ngờ?
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color={overLimit ? 'error.main' : 'text.secondary'}
+                  sx={{ fontWeight: 700 }}
+                >
+                  {charCount.toLocaleString('vi-VN')} / {MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')}
+                </Typography>
+              </Stack>
 
-        <Box>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
-            Dữ liệu giả lập kiểm thử nhanh (không phải dữ liệu thật):
-          </Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            {PROTECT_SCENARIOS.map((scenario) => (
-              <Chip
-                key={scenario.id}
-                label={scenario.label}
-                variant="outlined"
-                clickable={!submitting && !disabled}
-                disabled={submitting || disabled}
-                onClick={() => onSelectScenario(scenario.text)}
+              <Box>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+                  <Typography
+                    component="label"
+                    htmlFor="protect-message-input"
+                    variant="body2"
+                    sx={{ fontWeight: 700, color: 'text.primary' }}
+                  >
+                    Tin nhắn cần kiểm tra
+                  </Typography>
+                  <Typography variant="caption" color="primary.main" sx={{ fontWeight: 700 }}>
+                    Dữ liệu giả lập
+                  </Typography>
+                </Stack>
+                <TextField
+                  id="protect-message-input"
+                  multiline
+                  minRows={4}
+                  maxRows={10}
+                  fullWidth
+                  disabled={submitting || disabled}
+                  value={text}
+                  onChange={(e) => onTextChange(e.target.value)}
+                  error={overLimit}
+                  placeholder="Dán nội dung tin nhắn hoặc mô tả tình huống của bạn tại đây..."
+                  inputProps={{
+                    'aria-label': 'Tin nhắn cần kiểm tra',
+                  }}
+                />
+              </Box>
+
+              <Box
                 sx={{
-                  height: 'auto',
-                  py: 0.5,
-                  '& .MuiChip-label': { whiteSpace: 'normal' },
+                  p: 1.5,
+                  borderRadius: 3,
+                  bgcolor: '#F8F9FC',
+                  border: '1px solid',
+                  borderColor: validationError && !consentChecked ? 'error.main' : '#E5E7EB',
                 }}
-              />
-            ))}
-          </Stack>
-        </Box>
+              >
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={consentChecked}
+                      disabled={submitting || disabled}
+                      onChange={(e) => onConsentChange(e.target.checked)}
+                      inputProps={{ 'aria-required': 'true' }}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" color="text.primary">
+                      Tôi xác nhận chỉ sử dụng dữ liệu giả lập hoặc đã ẩn danh phù hợp.
+                    </Typography>
+                  }
+                  sx={{ alignItems: 'flex-start', m: 0 }}
+                />
+              </Box>
 
-        <Box
-          sx={{
-            p: 1.5,
-            borderRadius: 2,
-            bgcolor: '#F8FAFC',
-            border: '1px solid',
-            borderColor: validationError && !consentChecked ? 'error.main' : 'divider',
-          }}
-        >
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={consentChecked}
-                disabled={submitting || disabled}
-                onChange={(e) => onConsentChange(e.target.checked)}
-                inputProps={{ 'aria-required': 'true' }}
-              />
-            }
-            label={
-              <Typography variant="body2" color="text.primary">
-                Tôi xác nhận nội dung kiểm tra là <strong>dữ liệu giả lập/tổng hợp</strong> hoặc đã che thông tin cá nhân thật.
-              </Typography>
-            }
-            sx={{ alignItems: 'flex-start', m: 0 }}
-          />
-        </Box>
+              {validationError && (
+                <Alert severity="error" role="alert">
+                  {validationError}
+                </Alert>
+              )}
 
-        {validationError && (
-          <Alert severity="error" role="alert">
-            {validationError}
-          </Alert>
-        )}
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} alignItems="stretch">
+                <Button
+                  type="submit"
+                  variant="contained"
+                  size="large"
+                  fullWidth
+                  disabled={submitting || disabled}
+                  startIcon={<AutoAwesomeRoundedIcon />}
+                  sx={{ minHeight: 48, fontSize: '1rem' }}
+                >
+                  Kiểm tra với AI
+                </Button>
+                {text.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    color="inherit"
+                    disabled={submitting}
+                    startIcon={<DeleteOutlineRoundedIcon />}
+                    onClick={onClear}
+                    sx={{ borderColor: '#E5E7EB', color: 'text.secondary', flexShrink: 0 }}
+                  >
+                    Xóa nội dung
+                  </Button>
+                )}
+              </Stack>
 
-        <Stack
-          direction={{ xs: 'column-reverse', sm: 'row' }}
-          spacing={1.5}
-          alignItems={{ xs: 'stretch', sm: 'center' }}
-          justifyContent="space-between"
-        >
-          <Button
-            type="button"
-            variant="text"
-            color="inherit"
-            startIcon={<DeleteOutlineRoundedIcon />}
-            disabled={submitting || (!text && !validationError)}
-            onClick={onClear}
-            sx={{ minHeight: 44 }}
-          >
-            Xóa nội dung
-          </Button>
+              <Box sx={{ pt: 0.5 }}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block', mb: 1, fontWeight: 700 }}
+                >
+                  Thử một tình huống mẫu
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {PROTECT_SCENARIOS.map((scenario) => (
+                    <Button
+                      key={scenario.id}
+                      type="button"
+                      size="small"
+                      variant="outlined"
+                      disabled={submitting || disabled}
+                      onClick={() => onSelectScenario(scenario.text)}
+                      sx={{
+                        minHeight: 40,
+                        borderRadius: 999,
+                        borderColor: '#E5E7EB',
+                        bgcolor: '#F8F9FC',
+                        color: '#334155',
+                        fontWeight: 600,
+                        fontSize: '0.84rem',
+                        '&:hover': {
+                          bgcolor: '#F5F3FF',
+                          borderColor: '#C4B5FD',
+                          color: '#4C1D95',
+                        },
+                      }}
+                    >
+                      {scenario.label}
+                    </Button>
+                  ))}
+                </Stack>
+              </Box>
+            </Stack>
+          </Paper>
+        </Grid>
 
-          <Button
-            type="submit"
-            variant="contained"
-            size="large"
-            disabled={submitting || disabled}
-            startIcon={
-              submitting ? (
-                <CircularProgress size={18} color="inherit" />
-              ) : (
-                <ShieldOutlinedIcon />
-              )
-            }
+        {/* Desktop supporting guidance card — stays secondary below input on mobile */}
+        <Grid size={{ xs: 12, md: 4.5 }}>
+          <Paper
             sx={{
-              minHeight: 48,
-              px: 3,
-              fontWeight: 700,
-              fontSize: '0.98rem',
+              p: { xs: 2.25, sm: 3 },
+              bgcolor: '#F5F3FF',
+              borderColor: '#E9D5FF',
             }}
           >
-            {submitting ? 'Đang phân tích dấu hiệu rủi ro...' : 'Kiểm tra trước khi chuyển tiền'}
-          </Button>
-        </Stack>
-      </Stack>
-    </Paper>
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={1.75} alignItems="center">
+                <ProtectShieldIllustration size={60} />
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#4C1D95' }}>
+                    Trợ lý rà soát trước giao dịch
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Dễ hiểu trong vài giây, không cần kiến thức kỹ thuật
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <Stack spacing={1.25}>
+                {[
+                  'Chỉ ra cụm từ đáng ngờ dựa trên chính văn bản bạn gửi.',
+                  'Đưa ra 2–3 việc cần làm ngay trước khi bấm chuyển tiền.',
+                  'Tự động che bớt số tài khoản, số điện thoại nhạy cảm trước khi lưu.',
+                ].map((line, i) => (
+                  <Stack key={i} direction="row" spacing={1} alignItems="flex-start">
+                    <CheckCircleOutlineRoundedIcon
+                      fontSize="small"
+                      sx={{ color: 'primary.main', mt: 0.25, flexShrink: 0 }}
+                    />
+                    <Typography variant="body2" color="text.primary">
+                      {line}
+                    </Typography>
+                  </Stack>
+                ))}
+              </Stack>
+
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="flex-start"
+                sx={{
+                  p: 1.25,
+                  borderRadius: 2,
+                  bgcolor: '#FFFFFF',
+                  border: '1px solid #E5E7EB',
+                }}
+              >
+                <LockOutlinedIcon fontSize="small" sx={{ color: 'text.secondary', mt: 0.2 }} />
+                <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.5 }}>
+                  Phiên bản demo. Không nhập OTP, mật khẩu hoặc thông tin tài chính cá nhân thật.
+                </Typography>
+              </Stack>
+            </Stack>
+          </Paper>
+        </Grid>
+      </Grid>
+    </Stack>
   );
 }

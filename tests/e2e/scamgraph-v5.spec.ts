@@ -1,64 +1,83 @@
 import { expect, test } from '../../src/scamgraph-web/node_modules/@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 
-test.describe('ScamGraph V5 — M2 ScamGraph Protect E2E', () => {
-  test('Default /protect route, pre-transfer check, Analyst Pattern Card loop, hard negative & workspace reset', async ({
+const SHOT_DIR = path.resolve(process.cwd(), '../../docs/screenshots/v5-ux');
+
+async function assertNoHorizontalOverflow(page: import('../../src/scamgraph-web/node_modules/@playwright/test').Page) {
+  const diff = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(diff).toBeLessThanOrEqual(1);
+}
+
+test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', () => {
+  test('Full consumer journey: Protect Home -> Analyzing -> Result -> Demo Menu -> Analyst Approval -> Knowledge Match -> History -> Provider Failure -> Reset', async ({
     page,
   }) => {
-    // 1. Default root route redirects cleanly to /protect for Reporter
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+
+    // 1. Desktop 1440x900 Protect Home (State A)
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect(page).toHaveURL(/\/protect$/);
-    await expect(page.getByText(/Gen 1/)).toBeVisible();
-    await expect(page.getByRole('heading', { name: /Kiểm tra dấu hiệu lừa đảo/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'An tâm trước mỗi giao dịch.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Kiểm tra với AI' })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
 
-    // Reporter nav hides Analyst-only routes
-    await expect(page.getByRole('link', { name: 'Không gian điều tra' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Tri thức Pattern Card' })).toHaveCount(0);
+    await page.screenshot({ path: path.join(SHOT_DIR, '01-home-desktop-viewport.png') });
+    await page.screenshot({ path: path.join(SHOT_DIR, '01-home-desktop-full.png'), fullPage: true });
 
-    // 2. Unchecked consent checkbox blocks submission client-side
-    await page.getByRole('button', { name: 'Giả mạo hoàn tiền đơn hàng' }).click();
-    await page.getByRole('button', { name: /Kiểm tra trước khi chuyển tiền/i }).click();
+    // 2. Unchecked consent gate & non-auto-submit sample click
+    await page.getByRole('button', { name: 'Yêu cầu nộp phí hoàn tiền' }).click();
+    await expect(page.getByRole('textbox')).toHaveValue(/DEMO_ACCOUNT_REFUND_01/);
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
     await expect(page.getByRole('alert')).toContainText(/xác nhận/i);
 
-    // 3. Check consent and run suspicious scenario
+    // 3. Submit suspicious scenario -> State C replaces input form
     await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: /Kiểm tra trước khi chuyển tiền/i }).click();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
 
-    const resultRegion = page.getByRole('region', { name: 'Kết quả kiểm tra rủi ro' });
-    await expect(
-      resultRegion.getByText(/Cảnh báo: Có dấu hiệu rủi ro lừa đảo cao/i)
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/Dấu hiệu trích xuất từ nội dung bạn gửi/i)).toBeVisible();
-    await expect(page.getByText(/Khuyến nghị hành động trước khi chuyển tiền/i)).toBeVisible();
-
-    // Protect result must never expose uncalibrated % risk score or raw similarity float
-    const resultText = await resultRegion.innerText();
-    expect(resultText).not.toMatch(/\d+\s*%/);
-
-    await page.screenshot({
-      path: '../../docs/screenshots/v5-protect-suspicious-desktop.png',
-      fullPage: true,
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
+      timeout: 20_000,
     });
+    await expect(page.getByText('Có dấu hiệu lừa đảo')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bạn nên làm gì ngay?' })).toBeVisible();
+    await expect(page.getByText('Lời mời hoàn tiền')).toBeVisible();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
 
-    // 4. Analyst creates and approves a Pattern Card so Protect KnowledgeMatch cites it
-    await page.getByRole('button', { name: 'Chuyên viên' }).click();
-    await expect(page.getByRole('link', { name: 'Không gian điều tra' })).toBeVisible();
-    await page.getByRole('link', { name: 'Không gian điều tra' }).click();
+    // Ensure zero raw internal technical tokens on main consumer result
+    const mainText = await page.locator('main').innerText();
+    expect(mainText).not.toContain('refund_lure');
+    expect(mainText).not.toContain('advance_fee');
+    expect(mainText).not.toContain('sender_real_identity');
+    expect(mainText).not.toMatch(/\d+\s*%/);
+
+    // 4. Open Demo menu & switch to Analyst Workspace via "Không gian chuyên viên (Demo)"
+    await page.getByRole('button', { name: /Mở menu chế độ Demo/i }).click();
+    await expect(page.getByRole('button', { name: 'Không gian chuyên viên (Demo)' })).toBeVisible();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(SHOT_DIR, '09-demo-role-menu.png') });
+
+    await page.getByRole('button', { name: 'Không gian chuyên viên (Demo)' }).click();
     await expect(page).toHaveURL(/\/investigation$/);
+    await expect(page.getByRole('heading', { name: /Không gian điều tra/i })).toBeVisible();
+    await page.screenshot({ path: path.join(SHOT_DIR, '10-analyst-workspace-desktop.png') });
 
+    // Create & approve Pattern Card in Analyst Workspace
     await page.getByRole('checkbox').first().check();
     await page.getByRole('button', { name: /Tạo Pattern Card nháp/ }).click();
-
     await expect(page).toHaveURL(/\/patterns/);
     await page.getByLabel(/Tôi xác nhận đã đối chiếu các báo cáo nguồn/).check();
     await page
       .getByPlaceholder(/Nhập lý do phê duyệt/)
-      .fill('Phê duyệt Pattern Card qua E2E ScamGraph V5 Protect.');
+      .fill('Phê duyệt Pattern Card kiểm chứng M2.1 UX Protect.');
     await page.getByRole('button', { name: /Phê duyệt & Phát hành v1/ }).click();
     await expect(page.getByText(/Đã phê duyệt & tạo vector truy xuất RAG/)).toBeVisible({
       timeout: 15_000,
     });
 
-    // 5. Switch back to Reporter and check unseen refund variant on /protect -> matched approved Pattern Card
+    // 5. Return to Protect as Reporter -> unseen refund variant shows "Thủ đoạn tương tự"
     await page.getByRole('button', { name: 'Người báo cáo' }).click();
     await expect(page).toHaveURL(/\/report$/);
     await page.getByRole('link', { name: 'Kiểm tra trước giao dịch' }).click();
@@ -67,72 +86,142 @@ test.describe('ScamGraph V5 — M2 ScamGraph Protect E2E', () => {
     await page
       .getByRole('textbox')
       .fill(
-        '[DỮ LIỆU GIẢ LẬP] Tin nhắn mạo danh đơn vị vận chuyển báo hoàn tiền kiện hàng thất lạc nhưng yêu cầu thanh toán phí kích hoạt hồ sơ vào DEMO_ACCOUNT_VARIANT_88 qua refund-portal-01.invalid.'
+        '[DỮ LIỆU GIẢ LẬP] Tin nhắn mạo danh sàn thương mại báo hoàn tiền đơn hàng lỗi, buộc chuyển phí kích hoạt vào DEMO_ACCOUNT_VARIANT_88 qua refund-portal-01.invalid.'
       );
     await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: /Kiểm tra trước khi chuyển tiền/i }).click();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
 
-    await expect(page.getByText(/Đối chiếu tri thức mô thức đã kiểm duyệt/i)).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
       timeout: 20_000,
     });
+    await expect(page.getByRole('heading', { name: 'Thủ đoạn tương tự' })).toBeVisible();
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(SHOT_DIR, '03-suspicious-desktop-viewport.png') });
+    await page.screenshot({
+      path: path.join(SHOT_DIR, '03-suspicious-desktop-full.png'),
+      fullPage: true,
+    });
+
+    // Expand details accordion verifies PAT-001 provenance lives inside progressive disclosure
+    await page.getByRole('button', { name: /Xem chi tiết phân tích/i }).click();
     await expect(page.getByText(/PAT-001 · v1/)).toBeVisible();
 
-    // 6. Hard negative check must NOT promise absolute safety
-    await page.getByRole('button', { name: /Thông báo đối soát chính thức/i }).click();
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: /Kiểm tra trước khi chuyển tiền/i }).click();
-    await expect(
-      page.getByText(/Chưa ghi nhận dấu hiệu lừa đảo rõ ràng trong nội dung này/i)
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/KHÔNG khẳng định giao dịch an toàn tuyệt đối/i)).toBeVisible();
+    // 6. Test Editing existing message clears old result immediately & test insufficient_information
+    await page.getByRole('button', { name: 'Chỉnh sửa tin nhắn này' }).click();
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toHaveCount(0);
+    await page
+      .getByRole('textbox')
+      .fill('[DỮ LIỆU GIẢ LẬP] Chào bạn, vui lòng xác nhận giao dịch giúp mình nhé.');
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Cần kiểm tra thêm' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(SHOT_DIR, '05-insufficient-info-desktop.png') });
 
-    // 7. Workspace reset clears Protect active result & increments generation
-    await page.getByRole('button', { name: 'Chuyên viên' }).click();
-    await page.getByRole('button', { name: 'Đặt lại' }).click();
-    await page.getByRole('button', { name: 'Xác nhận đặt lại' }).click();
-    await expect(page.getByText(/Gen 2/)).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Người báo cáo' }).click();
-    await page.getByRole('link', { name: 'Kiểm tra trước giao dịch' }).click();
-    await expect(page).toHaveURL(/\/protect$/);
-    await expect(page.getByText(/KHÔNG khẳng định giao dịch an toàn tuyệt đối/i)).toHaveCount(0);
+    // 7. Test Bank notice -> no_clear_indicators with mandatory disclaimer
+    await page.getByRole('button', { name: 'Kiểm tra nội dung khác' }).click();
+    await page.getByRole('button', { name: 'Thông báo từ ngân hàng' }).click();
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Chưa thấy dấu hiệu rõ ràng' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText(/Kết quả này không đảm bảo giao dịch an toàn\./i)).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(SHOT_DIR, '06-no-clear-indicators-desktop.png') });
+
+    // 8. Test Mock AI simulated 503 failure -> "Chưa thể kiểm tra"
+    await page.getByRole('button', { name: 'Kiểm tra nội dung khác' }).click();
+    await page
+      .getByRole('textbox')
+      .fill('[DỮ LIỆU GIẢ LẬP] [TEST_SIMULATE_AI_TIMEOUT] Kiểm tra trạng thái gián đoạn dịch vụ.');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Chưa thể kiểm tra' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(SHOT_DIR, '07-provider-failure-desktop.png') });
+
+    // 9. History drawer opens cleanly and loads historical entry
+    await page.getByRole('button', { name: /Lịch sử kiểm tra/i }).click();
+    await expect(page.getByRole('heading', { name: 'Lịch sử kiểm tra' })).toBeVisible();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(SHOT_DIR, '08-history-drawer-desktop.png') });
+    await page.getByText(/Chuyển phí xác minh|hoàn tiền/i).first().click();
+    await expect(page.getByText(/Đang xem lại kết quả từ lịch sử kiểm tra/i)).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // 10. Workspace Reset via Demo menu clears history & resets to clean State A
+    await page.getByRole('button', { name: /Mở menu chế độ Demo/i }).click();
+    await page.getByRole('button', { name: 'Đặt lại phiên Demo mới' }).click();
+    await expect(page.getByRole('heading', { name: 'An tâm trước mỗi giao dịch.' })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.getByRole('checkbox')).not.toBeChecked();
   });
 
-  test('Mobile 390x844 layout has zero horizontal overflow and covers insufficient_info + suspicious outcomes', async ({
+  test('Mobile 390x844 layout & responsive sweep across 6 viewports (320px..1440px)', async ({
     page,
   }) => {
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
     await page.setViewportSize({ width: 390, height: 844 });
+
     await page.goto('/protect');
-    await expect(page.getByRole('heading', { name: /Kiểm tra dấu hiệu lừa đảo/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'An tâm trước mỗi giao dịch.' })).toBeVisible();
 
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-    );
-    expect(overflow).toBeLessThanOrEqual(2);
+    // Verify compact header height on mobile (<= 68px) and zero overlap
+    const headerBox = await page.locator('header').boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(headerBox!.height).toBeLessThanOrEqual(68);
+    expect(headerBox!.height).toBeGreaterThanOrEqual(52);
 
-    // Preset #2 without refund/fee keywords demonstrates insufficient_information fallback in mock mode
-    await page.getByRole('button', { name: 'Vay tiền gấp qua tài khoản lạ' }).click();
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: /Kiểm tra trước khi chuyển tiền/i }).click();
-    await expect(
-      page.getByText(/Chưa đủ dữ liệu để kết luận rõ ràng/i)
-    ).toBeVisible({ timeout: 20_000 });
-
-    // Preset #1 demonstrates suspicious warning card on mobile
-    await page.getByRole('button', { name: 'Giả mạo hoàn tiền đơn hàng' }).click();
-    await page.getByRole('button', { name: /Kiểm tra trước khi chuyển tiền/i }).click();
-    await expect(
-      page.getByText(/Cảnh báo: Có dấu hiệu rủi ro lừa đảo cao/i)
-    ).toBeVisible({ timeout: 20_000 });
-
-    const overflowAfterResult = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-    );
-    expect(overflowAfterResult).toBeLessThanOrEqual(2);
-
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(SHOT_DIR, '02-home-mobile-390-viewport.png') });
     await page.screenshot({
-      path: '../../docs/screenshots/v5-protect-mobile.png',
+      path: path.join(SHOT_DIR, '02-home-mobile-390-full.png'),
       fullPage: true,
     });
+
+    // Submit suspicious scenario on mobile 390x844
+    await page.getByRole('button', { name: 'Yêu cầu nộp phí hoàn tiền' }).click();
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(SHOT_DIR, '04-suspicious-mobile-390-viewport.png') });
+    await page.screenshot({
+      path: path.join(SHOT_DIR, '04-suspicious-mobile-390-full.png'),
+      fullPage: true,
+    });
+
+    // Keyboard navigation sanity check
+    await page.keyboard.press('Tab');
+    const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
+    expect(activeTag.length).toBeGreaterThan(0);
+
+    // Check remaining required viewports on active result state (including header non-overlap on 320px!)
+    for (const vp of [
+      { width: 320, height: 568 },
+      { width: 360, height: 800 },
+      { width: 768, height: 1024 },
+      { width: 1024, height: 768 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(vp);
+      await assertNoHorizontalOverflow(page);
+      const brandBox = await page.locator('header a').boundingBox();
+      const histBox = await page.getByRole('button', { name: /Lịch sử kiểm tra/i }).boundingBox();
+      expect(brandBox).not.toBeNull();
+      expect(histBox).not.toBeNull();
+      expect(brandBox!.x + brandBox!.width).toBeLessThanOrEqual(histBox!.x + 1);
+    }
   });
 });

@@ -35,6 +35,19 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 
 ---
 
+## 1C. Kết quả Kiểm thử M2.1 (`ScamGraph Protect Consumer UX Redesign`, `2026-11-28`)
+
+| Hạng mục | Lệnh thực thi | Exit Code | Chế độ AI | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| Frontend Unit Tests & TS Build (`M2.1`) | `npm --prefix src/scamgraph-web run test && npm --prefix src/scamgraph-web run build` | `0` | Mock Unit (Vitest) | **`9/9` passed** (`StatusBadges` 3 + `ProtectPage.test.tsx` 6: Demo menu + analyst switch, consent/4000-char, 3-state `Input→Analyzing→Result`, zero jargon, 4 outcomes, 503 retry, History drawer, revoked citation, workspace reset); `tsc -b && vite build` `0` errors | `PASS_MOCK` |
+| Playwright E2E (`V4` + `V5` 6-Viewport QA) | `npm --prefix src/scamgraph-web run test:e2e` (`127.0.0.1:5095`) | `0` | `AI__Mode=mock` (Edge) | **`3/3` passed (`10.0s`)**: `scamgraph-v4.spec.ts` (`4.8s`), `scamgraph-v5.spec.ts` desktop flow (`7.7s`: 4 outcomes gồm `503` timeout card, Pattern Card approve & `"Thủ đoạn tương tự"`, History drawer, Demo menu, Reset) & 6-viewport sweep (`320×568`..`1440×900`, `0` overflow, header không chồng chữ); bộ ảnh tại [`docs/screenshots/v5-ux/`](./screenshots/v5-ux/) | `PASS_MOCK` |
+| Live Docker Rebuild & Gemini `/protect` Smoke (`M2.1`) | `API_PORT=8088 docker compose up --build -d api` + 2-call Playwright live check | `0` | **`AI__Mode=live`** (Gemini Free Tier + PG `17.12`) | `sessionAiMode="live"`, `features.protectEnabled=true` (`M3-M5=false`), `2` kịch bản live (`suspicious` → *"Khoan chuyển tiền!"* & thông báo ngân hàng → *"Chưa thấy dấu hiệu rõ ràng"* kèm cảnh báo không đảm bảo an toàn), `leakedFields=[]`; ảnh tại [`11-live-gemini-suspicious-viewport.png`](./screenshots/v5-ux/11-live-gemini-suspicious-viewport.png) | `PASS_LIVE` |
+| M2.1 Visual & UX Acceptance Gate (`G2.1`) | Đối chiếu 14 tiêu chí nghiệm thu tại [`docs/V5_UX_REDESIGN_SPEC.md`](./V5_UX_REDESIGN_SPEC.md) | — | — | Kỹ thuật & QA thị giác đạt; **`PENDING_OWNER_REVIEW`** cho tới khi chủ dự án duyệt ảnh chụp mới | `PENDING_OWNER_REVIEW` |
+
+*(Ghi chú: Video hành trình `.webm` không ghi trực tiếp được do thiếu binary `ffmpeg` trong cache `ms-playwright` cục bộ; thay bằng ảnh chụp viewport + full-page đầy đủ các trạng thái và độ phân giải 320–1440px.)*
+
+---
+
 ## 2. Ma trận Kiểm thử V5 (`V5-R01` – `V5-L02` theo `IMPLEMENT_V5.md` §13)
 
 | ID | Nhóm | Trạng thái hiện tại | Ghi chú / Bằng chứng |
