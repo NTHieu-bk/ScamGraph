@@ -1,0 +1,51 @@
+# .NET
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.nuget/
+.dotnet-home/
+TestResults/
+coverage/
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+src/ScamGraph.Api/wwwroot/
+*.local
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.Production.local.json
+
+# Databases & Local Runtime
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+pgdata/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local internal audit briefs (kept on disk, excluded from public repo)
+/AUDIT_AND_FIX.md
+/docs/AUDIT_FIX_REPORT.md

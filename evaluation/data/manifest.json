@@ -1,0 +1,43 @@
+{
+  "datasetVersion": "scamgraph-v4-synth-1.0",
+  "createdAtUtc": "2026-11-27T16:05:00Z",
+  "provenance": "100% synthetic abstract Vietnamese descriptions authored for ScamGraph V4 PoC evaluation. Zero real user messages, zero PII, only DEMO_* identifiers and .invalid domains.",
+  "limitationNotice": "Synthetic evaluation measures pipeline mechanics, grounding, and retrieval ablation only; it does NOT prove generalization to real production traffic.",
+  "categoryBreakdown": {
+    "job_related": 15,
+    "authority_impersonation": 15,
+    "investment_related": 15,
+    "bank_impersonation": 15,
+    "family_impersonation": 15,
+    "benign_hard_negative": 25,
+    "total": 100
+  },
+  "splits": {
+    "support": {
+      "total": 30,
+      "scamPositive": 25,
+      "benignNegative": 5,
+      "ambiguousFlagged": 0,
+      "frozenContentSha256": "433ff25844e5f3009af9069fb800e3e9c3c1e946acf9527306e0966b5d1030a4"
+    },
+    "validation": {
+      "total": 25,
+      "scamPositive": 20,
+      "benignNegative": 5,
+      "ambiguousFlagged": 1,
+      "frozenContentSha256": "5b288150a626b55ee4fc8d2a2f71bf39ced0d18d0117135fd17b6a566bbb2907"
+    },
+    "test": {
+      "total": 45,
+      "scamPositive": 30,
+      "benignNegative": 15,
+      "ambiguousFlagged": 3,
+      "frozenContentSha256": "864150314b4c362adde3cfbbda6922e7549ef07f09f016dba44e694ba11f4fec"
+    }
+  },
+  "files": {
+    "synthetic_reports_100.jsonl": "46e64c674d137319a94690262c6ec830c19f6a454420d8363a4eda142a3f47ee",
+    "support_pattern_cards.json": "825eb5f2eae7852b883f3de2855b94a132c8da91a675c4a1fefa3d7562fb0a3c",
+    "demo_refund_fixtures.json": "9694a2ef5eee3dbff1dcf6da4d3cafcf00ccd1edb33ff161d4aba78a0154120a"
+  }
+}

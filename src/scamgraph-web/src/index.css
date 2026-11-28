@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light;
+  --sg-bg: #f8fafc;
+  --sg-surface: #ffffff;
+  --sg-panel: #f1f5f9;
+  --sg-border: #cbd5e1;
+  --sg-ink: #0f172a;
+  --sg-ink-muted: #475569;
+  --sg-focus: #1d4ed8;
+  --sg-mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--sg-bg);
+  color: var(--sg-ink);
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: #dbeafe;
+  color: #1e3a8a;
+}
+
+:focus-visible {
+  outline: 2px solid var(--sg-focus);
+  outline-offset: 2px;
+}
+
+.sg-mono {
+  font-family: var(--sg-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-prose {
+  max-width: 72ch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

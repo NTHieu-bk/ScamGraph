@@ -1,0 +1,197 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using ScamGraph.Api.Infrastructure.Persistence;
+using ScamGraph.EvalRunner;
+using Xunit;
+
+namespace ScamGraph.UnitTests;
+
+public sealed class EvaluationMetricsAndIntegrityTests
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
+    };
+
+    [Fact]
+    public void R14_KnownAnswer_ConfusionMatrix_Never_Counts_Abstain_Or_Error_As_TrueNegative()
+    {
+        var split = new List<EvalReportItem>
+        {
+            MakeItem("R1", isScam: true, patternId: "P1", evPeers: ["R2"]),
+            MakeItem("R2", isScam: true, patternId: "P1", evPeers: ["R1"]),
+            MakeItem("R3", isScam: true, patternId: "P2", evPeers: []),   // will abstain
+            MakeItem("R4", isScam: false, patternId: null, evPeers: []),  // decided FP
+            MakeItem("R5", isScam: false, patternId: null, evPeers: []),  // decided TN
+            MakeItem("R6", isScam: false, patternId: null, evPeers: [])   // provider error (MUST NOT count as TN!)
+        };
+
+        var outcomes = new List<SingleEvalOutcome>
+        {
+            new("D", split[0], DomainStates.RiskLevel.Suspicious, ["P1"], 2, 2, 100, 40, 50, 30, 10, 3, false, null),       // TP, hit P1
+            new("D", split[1], DomainStates.RiskLevel.NoClearIndicators, [], 1, 0, 120, 50, 50, 30, 10, 3, false, null),    // FN, miss P1
+            new("D", split[2], DomainStates.RiskLevel.InsufficientInformation, [], 0, 0, 90, 35, 50, 30, 10, 3, false, null), // Abstain (not FN in decided, but missed in AllSampleRecall!)
+            new("D", split[3], DomainStates.RiskLevel.Suspicious, ["P1"], 1, 1, 110, 45, 50, 30, 10, 3, false, null),       // FP
+            new("D", split[4], DomainStates.RiskLevel.NoClearIndicators, [], 0, 0, 80, 30, 50, 30, 10, 3, false, null),     // TN
+            new("D", split[5], "failed", [], 0, 0, 200, null, 0, 0, 0, 1, true, "AI_PROVIDER_TIMEOUT")                      // Error
+        };
+
+        var hmacs = new Dictionary<string, HashSet<string>>
+        {
+            ["R1"] = ["demo_account:HASH_SHARED"],
+            ["R2"] = ["demo_account:HASH_SHARED"],
+            ["R3"] = [],
+            ["R4"] = [],
+            ["R5"] = [],
+            ["R6"] = []
+        };
+
+        var summary = EvaluationMetricsCalculator.Compute(
+            outcomes,
+            split,
+            hmacs,
+            new HashSet<string> { "P1", "P2" },
+            emitsCandidatePairs: true,
+            performsPatternRetrieval: true);
+
+        Assert.Equal(6, summary.TotalSamples);
+        Assert.Equal(4, summary.DecidedSamples);
+        Assert.Equal(1, summary.AbstainedCount);
+        Assert.Equal(1, summary.ErrorCount);
+        Assert.Equal("0.6667", summary.CoverageRate); // 4 / 6
+        Assert.Equal("0.1667", summary.AbstainRate);  // 1 / 6
+        Assert.Equal("0.1667", summary.ErrorRate);    // 1 / 6
+
+        // Decided binary counts: TP=1 (R1), FN=1 (R2), FP=1 (R4), TN=1 (R5) — R6 (error) is NOT TN!
+        Assert.Equal(1, summary.DecidedTruePositives);
+        Assert.Equal(1, summary.DecidedFalseNegatives);
+        Assert.Equal(1, summary.DecidedFalsePositives);
+        Assert.Equal(1, summary.DecidedTrueNegatives);
+        Assert.Equal("0.5000", summary.DecidedPrecision);
+        Assert.Equal("0.5000", summary.DecidedRecall);
+        Assert.Equal("0.5000", summary.DecidedF1);
+        Assert.Equal("0.5000", summary.DecidedFalsePositiveRate); // 1 / (1 + 1)
+
+        // All-sample recall includes abstained R3 in denominator: 1 / 3 = 0.3333
+        Assert.Equal("0.3333", summary.AllSampleRecall);
+
+        // Pattern Recall@5 includes all 3 positives (R1, R2, R3): 1 hit / 3 = 0.3333
+        Assert.Equal(3, summary.EligibleSupportPatternPositives);
+        Assert.Equal("0.3333", summary.PatternRecallAt5);
+
+        // Grounding breakdown: 4 emitted quotes, 3 grounded, 1 rejected -> 0.7500 existence, 0.2500 rejection
+        Assert.Equal("0.7500", summary.QuoteExistenceRate);
+        Assert.Equal("0.2500", summary.QuoteRejectionRate);
+
+        // Pairwise evidence: predicted (R1,R2) matches GT (R1,R2) -> 1.0000
+        Assert.Equal("1.0000", summary.EvidencePairPrecision);
+        Assert.Equal("1.0000", summary.EvidencePairRecall);
+        Assert.Equal("1.0000", summary.EvidencePairF1);
+    }
+
+    [Fact]
+    public void R14_EdgeCases_AllAbstain_AllError_NoPositive_DuplicateAndOutOfSplitPeers_Return_NA_Safely()
+    {
+        var benignOnly = new List<EvalReportItem>
+        {
+            MakeItem("B1", isScam: false, patternId: null, evPeers: ["OUT_OF_SPLIT_999", "B1"]), // out-of-split & self peer ignored!
+            MakeItem("B2", isScam: false, patternId: null, evPeers: [])
+        };
+
+        var allAbstain = new List<SingleEvalOutcome>
+        {
+            new("B", benignOnly[0], DomainStates.RiskLevel.InsufficientInformation, [], 0, 0, 50, 20, 10, 10, 0, 2, false, null),
+            new("B", benignOnly[1], DomainStates.RiskLevel.InsufficientInformation, [], 0, 0, 60, 25, 10, 10, 0, 2, false, null)
+        };
+
+        var resAbstain = EvaluationMetricsCalculator.Compute(
+            allAbstain, benignOnly, new Dictionary<string, HashSet<string>>(), new HashSet<string>(),
+            emitsCandidatePairs: false, performsPatternRetrieval: false);
+
+        Assert.Equal("0.0000", resAbstain.CoverageRate);
+        Assert.Equal("1.0000", resAbstain.AbstainRate);
+        Assert.Equal("N/A", resAbstain.DecidedF1);
+        Assert.Equal("N/A", resAbstain.DecidedFalsePositiveRate);
+        Assert.Equal("N/A", resAbstain.PatternRecallAt5);
+        Assert.Equal("N/A", resAbstain.EvidencePairPrecision);
+        Assert.Equal("N/A", resAbstain.QuoteExistenceRate);
+
+        var allError = new List<SingleEvalOutcome>
+        {
+            new("D", benignOnly[0], "failed", [], 0, 0, 10, null, 0, 0, 0, 1, true, "ERR"),
+            new("D", benignOnly[1], "failed", [], 0, 0, 10, null, 0, 0, 0, 1, true, "ERR")
+        };
+
+        var resError = EvaluationMetricsCalculator.Compute(
+            allError, benignOnly, new Dictionary<string, HashSet<string>>(), new HashSet<string>(),
+            emitsCandidatePairs: true, performsPatternRetrieval: true);
+
+        Assert.Equal("1.0000", resError.ErrorRate);
+        Assert.Equal("N/A", resError.DecidedF1);
+        Assert.Equal("N/A", resError.EvidencePairPrecision);
+        Assert.Equal("N/A", resError.EvidencePairRecall);
+    }
+
+    [Fact]
+    public void R15_Both_V1_And_V2_Repository_Datasets_Pass_Split_Integrity_And_Frozen_Hashes()
+    {
+        var repoRoot = FindRepoRoot();
+        var dataDir = Path.Combine(repoRoot, "evaluation", "data");
+
+        VerifyDatasetFiles(
+            Path.Combine(dataDir, "synthetic_reports_100.jsonl"),
+            Path.Combine(dataDir, "support_pattern_cards.json"),
+            Path.Combine(dataDir, "manifest.json"),
+            expectedCount: 100);
+
+        var v2Path = Path.Combine(dataDir, "challenge_hard_v2.jsonl");
+        if (File.Exists(v2Path))
+        {
+            var v2Records = VerifyDatasetFiles(
+                v2Path,
+                Path.Combine(dataDir, "support_pattern_cards_v2.json"),
+                Path.Combine(dataDir, "manifest_v2.json"),
+                expectedCount: 30);
+
+            // R16 / §6.1: Verify v2 explicitly decouples evidenceTruth from campaignTruth!
+            Assert.Contains(v2Records, r => r.GroundTruthEvidencePeers.Count > 0 && r.GroundTruthCampaignPeers.Count == 0);
+            Assert.Contains(v2Records, r => r.GroundTruthCampaignPeers.Count > 0 && r.GroundTruthEvidencePeers.Count == 0);
+        }
+    }
+
+    private static List<EvalReportItem> VerifyDatasetFiles(string jsonlPath, string cardsPath, string manifestPath, int expectedCount)
+    {
+        var records = File.ReadAllLines(jsonlPath)
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => JsonSerializer.Deserialize<EvalReportItem>(l, JsonOpts)!)
+            .ToList();
+        Assert.Equal(expectedCount, records.Count);
+
+        var cards = JsonSerializer.Deserialize<List<SupportCardItem>>(File.ReadAllText(cardsPath), JsonOpts)!;
+        var errors = DatasetIntegrityValidator.ValidateDatasetAndCards(records, cards);
+        Assert.Empty(errors);
+
+        using var manifestDoc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var filesObj = manifestDoc.RootElement.GetProperty("files");
+        var actualJsonlHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(jsonlPath)));
+        var expectedJsonlHash = filesObj.GetProperty(Path.GetFileName(jsonlPath)).GetString();
+        Assert.Equal(expectedJsonlHash, actualJsonlHash);
+
+        return records;
+    }
+
+    private static EvalReportItem MakeItem(string id, bool isScam, string? patternId, List<string> evPeers)
+        => new(id, "test", "refund_related", "refund_related", isScam, false, patternId, $"FAM_{id}", null, $"Text {id}", evPeers, []);
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "ScamGraph.sln"))) return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate ScamGraph.sln");
+    }
+}

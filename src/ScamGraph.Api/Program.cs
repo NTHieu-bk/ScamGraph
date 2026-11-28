@@ -1,0 +1,254 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using ScamGraph.Api.Contracts;
+using ScamGraph.Api.Features.Evidence;
+using ScamGraph.Api.Features.Patterns;
+using ScamGraph.Api.Features.Reports;
+using ScamGraph.Api.Features.Workspaces;
+using ScamGraph.Api.Infrastructure.Ai;
+using ScamGraph.Api.Infrastructure.Configuration;
+using ScamGraph.Api.Infrastructure.Persistence;
+using ScamGraph.Api.Infrastructure.Security;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    // Cap request payload size at 64 KB to prevent oversized body abuse
+    kestrel.Limits.MaxRequestBodySize = 65_536;
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(opts =>
+{
+    opts.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    opts.KnownIPNetworks.Clear();
+    opts.KnownProxies.Clear();
+    opts.KnownProxies.Add(IPAddress.Loopback);
+    opts.KnownProxies.Add(IPAddress.IPv6Loopback);
+});
+
+builder.Services.ConfigureHttpJsonOptions(opts =>
+{
+    opts.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+});
+
+builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
+builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.SectionName));
+builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.SectionName));
+builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
+
+builder.Services.AddDbContext<ScamGraphDbContext>((sp, options) =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var dbProvider = cfg[$"{DatabaseOptions.SectionName}:Provider"] ?? "Postgres";
+    var connStr = cfg.GetConnectionString("DefaultConnection")
+                  ?? "Host=localhost;Port=5432;Database=scamgraph;Username=app;Password=scamgraph_local_dev_only";
+
+    if (string.Equals(dbProvider, "SqliteFallback", StringComparison.OrdinalIgnoreCase))
+    {
+        options.UseSqlite(connStr);
+    }
+    else
+    {
+        options.UseNpgsql(connStr, npgsql => npgsql.UseVector());
+    }
+});
+
+builder.Services.AddSingleton<DeterministicMockAiServices>();
+builder.Services.AddHttpClient<OpenAiProviderClient>();
+
+static bool UseMockAi(IServiceProvider sp)
+{
+    var ai = sp.GetRequiredService<IOptions<AiOptions>>().Value;
+    var env = sp.GetRequiredService<IHostEnvironment>();
+    if (!string.Equals(ai.Mode, "mock", StringComparison.OrdinalIgnoreCase))
+    {
+        return false;
+    }
+
+    if (!env.IsDevelopment() && !env.IsEnvironment("Testing"))
+    {
+        throw new InvalidOperationException("AI__Mode=mock is strictly forbidden outside Development/Testing environments.");
+    }
+
+    return true;
+}
+
+builder.Services.AddScoped<IExtractionService>(sp =>
+    UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
+builder.Services.AddScoped<IEmbeddingService>(sp =>
+    UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
+builder.Services.AddScoped<IAssessmentService>(sp =>
+    UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
+builder.Services.AddScoped<IPatternDraftService>(sp =>
+    UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
+
+builder.Services.AddSingleton<RedactionAndEntityService>();
+builder.Services.AddSingleton<QuotaAndConcurrencyGuard>();
+builder.Services.AddScoped<WorkspaceSessionContext>();
+builder.Services.AddScoped<VectorSearchService>();
+builder.Services.AddScoped<WorkspaceDemoService>();
+builder.Services.AddScoped<ReportAnalysisWorkflowService>();
+builder.Services.AddScoped<SimilarityAndEvidenceService>();
+builder.Services.AddScoped<PatternLifecycleService>();
+
+var app = builder.Build();
+
+// Initialize schema on startup when enabled:
+// - PostgreSQL uses EF Core Migrations exclusively (never mixing EnsureCreated and Migrate).
+// - SqliteFallback uses EnsureCreated exclusively on isolated ephemeral test/contingency DB files.
+using (var scope = app.Services.CreateScope())
+{
+    var dbOpts = scope.ServiceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+    if (dbOpts.AutoMigrateOnStartup)
+    {
+        var db = scope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        if (isPg)
+        {
+            await db.Database.MigrateAsync();
+        }
+        else
+        {
+            await db.Database.EnsureCreatedAsync();
+        }
+    }
+}
+
+app.UseForwardedHeaders();
+app.UseMiddleware<ApiExceptionProblemMiddleware>();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseMiddleware<DemoSessionAuthMiddleware>();
+
+var v1 = app.MapGroup("/api/v1");
+
+// Health endpoints (no secrets/config values leaked; does not spend AI quota)
+v1.MapGet("/health/live", () => Results.Ok(new { status = "live", utc = DateTimeOffset.UtcNow }));
+
+v1.MapGet("/health/ready", async (
+    ScamGraphDbContext db,
+    IOptions<AiOptions> aiOpts,
+    IOptions<DemoOptions> demoOpts,
+    IOptions<SecurityOptions> secOpts,
+    IHostEnvironment env,
+    CancellationToken ct) =>
+{
+    var dbOk = await db.Database.CanConnectAsync(ct);
+    var ai = aiOpts.Value;
+    var demo = demoOpts.Value;
+    var sec = secOpts.Value;
+
+    var mockRejected = string.Equals(ai.Mode, "mock", StringComparison.OrdinalIgnoreCase) &&
+                       !env.IsEnvironment("Testing");
+    var aiReady = string.Equals(ai.Mode, "mock", StringComparison.OrdinalIgnoreCase)
+        ? env.IsEnvironment("Testing")
+        : !string.IsNullOrWhiteSpace(ai.ApiKey) &&
+          !string.IsNullOrWhiteSpace(ai.ChatModel) &&
+          !string.IsNullOrWhiteSpace(ai.EmbeddingModel) &&
+          ai.EmbeddingDimension > 0;
+    var hmacReady = env.IsEnvironment("Testing") || (!string.IsNullOrWhiteSpace(sec.EntityHmacSecret) && sec.EntityHmacSecret.Length >= 16);
+    var budgetReady = demo.GlobalDailyRequestLimit > 0;
+
+    if (!dbOk || mockRejected || !aiReady || !hmacReady || !budgetReady)
+    {
+        return Results.Json(
+            new
+            {
+                status = "unready",
+                databaseConnected = dbOk,
+                aiConfigurationReady = aiReady && !mockRejected,
+                securitySecretReady = hmacReady,
+                budgetConfigReady = budgetReady
+            },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    return Results.Ok(new { status = "ready" });
+});
+
+// Workspace & Demo Session
+v1.MapPost("/demo/workspaces", async (HttpContext http, WorkspaceDemoService svc, CancellationToken ct) =>
+{
+    var res = await svc.CreateWorkspaceAsync(http, ct);
+    return Results.Created("/api/v1/session", res);
+});
+
+v1.MapGet("/session", async (HttpContext http, WorkspaceDemoService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetCurrentSessionAsync(http, ct)));
+
+v1.MapPost("/demo/role", async (HttpContext http, SwitchRoleRequest req, WorkspaceDemoService svc, CancellationToken ct) =>
+    Results.Ok(await svc.SwitchRoleAsync(http, req, ct)));
+
+v1.MapPost("/demo/reset", async (HttpContext http, ResetWorkspaceRequest req, WorkspaceDemoService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ResetWorkspaceAsync(http, req, ct)));
+
+// Reports & Analysis
+v1.MapPost("/reports", async (HttpContext http, SubmitReportRequest req, ReportAnalysisWorkflowService svc, CancellationToken ct) =>
+{
+    var idemKey = http.Request.Headers["Idempotency-Key"].FirstOrDefault();
+    var (res, createdNew) = await svc.SubmitReportAsync(req, idemKey, ct);
+    return createdNew
+        ? Results.Created($"/api/v1/reports/{res.ReportId}", res)
+        : Results.Ok(res);
+});
+
+v1.MapPost("/reports/{id:guid}/analyze", async (Guid id, ReportAnalysisWorkflowService svc, CancellationToken ct) =>
+    Results.Ok(await svc.AnalyzeReportAsync(id, ct)));
+
+v1.MapGet("/reports", async (string? status, int? page, int? pageSize, ReportAnalysisWorkflowService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ListReportsAsync(status, page ?? 1, pageSize ?? 20, ct)));
+
+v1.MapGet("/reports/{id:guid}", async (Guid id, ReportAnalysisWorkflowService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetReportDetailAsync(id, ct)));
+
+// Pattern Similarity & Campaign Evidence (strictly separated endpoints)
+v1.MapGet("/reports/{id:guid}/similar", async (Guid id, SimilarityAndEvidenceService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetSimilarMatchesAsync(id, ct)));
+
+v1.MapGet("/reports/{id:guid}/evidence", async (Guid id, SimilarityAndEvidenceService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetReportEvidenceAsync(id, ct)));
+
+v1.MapPost("/evidence/{id:guid}/review", async (Guid id, ReviewEvidenceRequest req, SimilarityAndEvidenceService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ReviewEvidenceAsync(id, req, ct)));
+
+// Pattern Cards & Versioned Knowledge Base
+v1.MapPost("/patterns/drafts", async (CreatePatternDraftRequest req, PatternLifecycleService svc, CancellationToken ct) =>
+{
+    var detail = await svc.CreateDraftAsync(req, ct);
+    return Results.Created($"/api/v1/patterns/{detail.PatternId}", detail);
+});
+
+v1.MapGet("/patterns", async (string? status, string? search, int? page, int? pageSize, PatternLifecycleService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ListPatternsAsync(status, search, page ?? 1, pageSize ?? 20, ct)));
+
+v1.MapGet("/patterns/{id:guid}", async (Guid id, PatternLifecycleService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetPatternDetailAsync(id, ct)));
+
+v1.MapPatch("/patterns/{id:guid}/versions/{vid:guid}", async (Guid id, Guid vid, UpdatePatternDraftRequest req, PatternLifecycleService svc, CancellationToken ct) =>
+    Results.Ok(await svc.UpdateDraftAsync(id, vid, req, ct)));
+
+v1.MapPost("/patterns/{id:guid}/versions/{vid:guid}/approve", async (Guid id, Guid vid, ApprovePatternVersionRequest req, PatternLifecycleService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ApproveDraftAsync(id, vid, req, ct)));
+
+v1.MapPost("/patterns/{id:guid}/versions/{vid:guid}/reject", async (Guid id, Guid vid, RejectPatternVersionRequest req, PatternLifecycleService svc, CancellationToken ct) =>
+    Results.Ok(await svc.RejectDraftAsync(id, vid, req, ct)));
+
+v1.MapPost("/patterns/{id:guid}/revisions", async (Guid id, CreatePatternRevisionRequest req, PatternLifecycleService svc, CancellationToken ct) =>
+{
+    var detail = await svc.CreateRevisionDraftAsync(id, req, ct);
+    return Results.Created($"/api/v1/patterns/{detail.PatternId}", detail);
+});
+
+v1.MapPost("/patterns/{id:guid}/revoke", async (Guid id, RevokePatternCardRequest req, PatternLifecycleService svc, CancellationToken ct) =>
+    Results.Ok(await svc.RevokeCardAsync(id, req, ct)));
+
+// SPA fallback for React Router routes (/report, /investigation, /patterns)
+app.MapFallbackToFile("index.html");
+
+app.Run();
+
+public partial class Program;

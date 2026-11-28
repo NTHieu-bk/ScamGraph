@@ -1,0 +1,10 @@
+﻿{
+  "provider": "OpenAI",
+  "chatModel": "mock-structured-v4",
+  "embeddingModel": "text-embedding-3-small",
+  "embeddingDimension": 1536,
+  "promptVersion": "v4.1",
+  "descriptorVersion": "desc-v1",
+  "topK": 5,
+  "minimumSimilarity": 0.65
+}

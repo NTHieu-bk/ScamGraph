@@ -1,0 +1,35 @@
+﻿{
+  "runId": "run-20261127-162040-a-test",
+  "executedAtUtc": "2026-11-27T16:20:40.0956439+00:00",
+  "split": "test",
+  "aiMode": "live",
+  "llmModel": "none (rule-based)",
+  "embeddingModel": "none",
+  "minimumSimilarityThreshold": 0.65,
+  "datasetSha256": "46e64c674d137319a94690262c6ec830c19f6a454420d8363a4eda142a3f47ee",
+  "supportCardsSha256": "825eb5f2eae7852b883f3de2855b94a132c8da91a675c4a1fefa3d7562fb0a3c",
+  "investigationTimeSeconds": "N/A (paired human analyst study not yet conducted)",
+  "baselines": {
+    "A": {
+      "truePositives": 26,
+      "falsePositives": 7,
+      "trueNegatives": 8,
+      "falseNegatives": 4,
+      "abstainedCount": 0,
+      "errorCount": 0,
+      "scamPrecision": "0.7879",
+      "scamRecall": "0.8667",
+      "scamDetectionF1": "0.8254",
+      "patternRecallAt5": "N/A",
+      "falsePositiveRate": "0.4667",
+      "evidencePairPrecision": "1.0000",
+      "evidencePairRecall": "1.0000",
+      "campaignCandidatePrecision": "1.0000",
+      "campaignCandidateRecall": "1.0000",
+      "evidenceGroundingAccuracy": "1.0000",
+      "medianLatencyMs": 0,
+      "p95LatencyMs": 0,
+      "totalTokensUsed": "N/A"
+    }
+  }
+}

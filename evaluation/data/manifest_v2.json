@@ -1,0 +1,32 @@
+{
+  "datasetVersion": "scamgraph-v4-challenge-hard-2.0",
+  "createdAtUtc": "2026-11-27T17:28:00Z",
+  "provenance": "Independent synthetic Vietnamese challenge holdout removing direct label cues, separating shared-identifier evidence truth from campaign truth, and adding short/insufficient-evidence cases.",
+  "splits": {
+    "support": {
+      "total": 10,
+      "scamPositive": 8,
+      "benignOrInsufficient": 2,
+      "ambiguousFlagged": 0,
+      "frozenContentSha256": "fcdba36e67e9876752f3f2d9b2f6aad601d345bed096a7a7e9cb019e6210992b"
+    },
+    "validation": {
+      "total": 8,
+      "scamPositive": 4,
+      "benignOrInsufficient": 4,
+      "ambiguousFlagged": 2,
+      "frozenContentSha256": "d3535f0324842743e691dac783109e1881573d8c96fa999b3903ea65707d7c0f"
+    },
+    "test": {
+      "total": 12,
+      "scamPositive": 6,
+      "benignOrInsufficient": 6,
+      "ambiguousFlagged": 2,
+      "frozenContentSha256": "cb0e440789dfac57d94f3347b374e1d0d29a5fcefabc84a21f7a514fda51cbe1"
+    }
+  },
+  "files": {
+    "challenge_hard_v2.jsonl": "153b05ffae0fdce106fdb9026a2ac15697d2adf8c130458c5395ea003fe5da65",
+    "support_pattern_cards_v2.json": "ad528ce0aa30742256b21f8ae30cf47c516aa3622dd1923b2372b7865520c9bd"
+  }
+}

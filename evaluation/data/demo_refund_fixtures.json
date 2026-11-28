@@ -1,0 +1,12 @@
+[
+  {
+    "id": "DEMO-REFUND-01",
+    "note": "Separate demo fixture (not counted inside the 100-item benchmark dataset)",
+    "text": "[DỮ LIỆU GIẢ LẬP] Người gửi tự xưng nhân viên chăm sóc khách hàng thông báo đơn hàng lỗi được hoàn tiền, yêu cầu chuyển khoản phí xác minh tới DEMO_ACCOUNT_REFUND_01 hoặc truy cập cổng refund-portal-01.invalid."
+  },
+  {
+    "id": "DEMO-REFUND-02",
+    "note": "Separate demo fixture sharing DEMO_ACCOUNT_REFUND_01",
+    "text": "[DỮ LIỆU GIẢ LẬP] Bộ phận bồi hoàn sàn thương mại liên hệ thông báo có khoản hoàn trả giao dịch, đề nghị nộp phí trước vào tài khoản DEMO_ACCOUNT_REFUND_01 qua trang refund-portal-01.invalid."
+  }
+]

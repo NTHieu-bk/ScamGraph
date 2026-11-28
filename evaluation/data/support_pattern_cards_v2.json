@@ -1,0 +1,115 @@
+[
+  {
+    "patternId": "V2-PAT-REFUND",
+    "title": "Kịch bản thông báo hoàn tiền giao dịch/đơn hàng kèm yêu cầu nộp phí trước",
+    "suspectedType": "refund_related",
+    "objective": "Dẫn dụ người nhận chuyển trước một khoản phí đối ứng/xác thực tài khoản dưới danh nghĩa hoàn trả đơn hàng lỗi hoặc thu đúp.",
+    "behaviorSteps": [
+      "refund_claim",
+      "fee_request"
+    ],
+    "indicators": [
+      "refund_lure",
+      "advance_fee"
+    ],
+    "exclusionConditions": [
+      "Hoàn tiền tự động về phương thức thanh toán ban đầu hoặc khấu trừ hóa đơn kỳ sau mà không yêu cầu người nhận chuyển bất kỳ khoản phí nào."
+    ],
+    "variants": [
+      "Giả danh kho vận, sàn thương mại, đại lý vé máy bay hoặc đặt phòng"
+    ],
+    "preventionAdvice": [
+      "Không chuyển bất kỳ khoản phí đối chiếu/kích hoạt nào để được nhận tiền hoàn trả.",
+      "Kiểm tra trạng thái hoàn tiền trực tiếp trong mục đơn hàng trên ứng dụng chính thức."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "CHAL-SUP-01",
+      "CHAL-SUP-02"
+    ]
+  },
+  {
+    "patternId": "V2-PAT-JOB",
+    "title": "Kịch bản cộng tác viên nhiệm vụ trực tuyến yêu cầu nộp tiền ký quỹ/ứng đơn",
+    "suspectedType": "job_related",
+    "objective": "Hứa hẹn hoa hồng theo ca làm nhiệm vụ trực tuyến rồi giữ tiền thưởng để buộc người tham gia nộp thêm tiền ứng hoặc phí mở khóa.",
+    "behaviorSteps": [
+      "task_commission_offer",
+      "fee_request"
+    ],
+    "indicators": [
+      "commission_lure",
+      "advance_fee"
+    ],
+    "exclusionConditions": [
+      "Tuyển dụng phỏng vấn tại văn phòng hoặc hợp đồng lao động rõ ràng không yêu cầu ứng tiền/đóng phí kích hoạt nhiệm vụ."
+    ],
+    "variants": [
+      "Duyệt đơn hàng ảo, đánh giá sản phẩm, gắn nhãn dữ liệu đóng phí trước"
+    ],
+    "preventionAdvice": [
+      "Từ chối mọi công việc cộng tác viên yêu cầu nạp tiền cá nhân trước để nhận hoa hồng."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "CHAL-SUP-03",
+      "CHAL-SUP-04"
+    ]
+  },
+  {
+    "patternId": "V2-PAT-IMP",
+    "title": "Kịch bản mạo danh tổ chức/cơ quan điều hướng sang cổng xác thực bên ngoài",
+    "suspectedType": "impersonation",
+    "objective": "Dùng thông báo sai lệch hồ sơ hoặc cảnh báo khóa thẻ khẩn để thúc ép truy cập tên miền giả mạo và nộp phí.",
+    "behaviorSteps": [
+      "authority_claim",
+      "external_portal_redirect"
+    ],
+    "indicators": [
+      "authority_pressure",
+      "unverified_link"
+    ],
+    "exclusionConditions": [
+      "Thông báo hướng dẫn làm việc trực tiếp tại trụ sở hoặc kiểm tra ngay trong ứng dụng đã cài đặt mà không gửi liên kết ngoài hay đòi phí."
+    ],
+    "variants": [
+      "Giả danh cơ quan thuế/cư trú hoặc bộ phận an ninh thẻ ngân hàng"
+    ],
+    "preventionAdvice": [
+      "Không truy cập liên kết lạ trong tin nhắn cảnh báo khóa thẻ hoặc đồng bộ hồ sơ."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "CHAL-SUP-05",
+      "CHAL-SUP-06"
+    ]
+  },
+  {
+    "patternId": "V2-PAT-INV",
+    "title": "Kịch bản đầu tư cam kết lãi cố định và chặn rút vốn đòi phí giải tỏa",
+    "suspectedType": "investment_related",
+    "objective": "Cam kết lợi nhuận cố định bất thường rồi khóa lệnh rút tiền gốc để yêu cầu nộp thêm phí thuế/thẩm định ngoài luồng.",
+    "behaviorSteps": [
+      "guaranteed_return_pitch",
+      "fee_request"
+    ],
+    "indicators": [
+      "unrealistic_return",
+      "advance_fee"
+    ],
+    "exclusionConditions": [
+      "Báo cáo danh mục quỹ hợp pháp nêu rõ biến động thị trường, không cam kết lãi cố định và không thu phí mở băng rút tiền cá nhân."
+    ],
+    "variants": [
+      " Phái sinh, hợp đồng tương lai, giải thưởng tri ân khóa cổng rút"
+    ],
+    "preventionAdvice": [
+      "Tuyệt đối không nộp thêm tiền phí giải tỏa/thuế ngoài luồng khi bị sàn lạ chặn lệnh rút vốn."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "CHAL-SUP-07",
+      "CHAL-SUP-08"
+    ]
+  }
+]

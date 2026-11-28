@@ -1,0 +1,135 @@
+[
+  {
+    "patternId": "SUP-PAT-JOB-01",
+    "title": "Kịch bản tuyển cộng tác viên nhiệm vụ yêu cầu nộp phí kích hoạt",
+    "suspectedType": "job_related",
+    "objective": "Dẫn dụ người tìm việc thực hiện nhiệm vụ trực tuyến và nộp khoản tạm ứng/phí giải ngân để rút hoa hồng.",
+    "behaviorSteps": [
+      "task_commission_offer",
+      "fee_request",
+      "external_portal_redirect"
+    ],
+    "indicators": [
+      "commission_lure",
+      "advance_fee",
+      "unverified_link"
+    ],
+    "exclusionConditions": [
+      "Thông báo tuyển dụng chính thức không thu phí dự tuyển hoặc tiền đặt cọc nhiệm vụ."
+    ],
+    "variants": [
+      "Biến thể ngôn ngữ thuộc nhóm job_related"
+    ],
+    "preventionAdvice": [
+      "Không nộp tiền tạm ứng hoặc phí kích hoạt tài khoản cộng tác viên.",
+      "Xác minh thông tin tuyển dụng trên kênh nhân sự chính thức của doanh nghiệp."
+    ],
+    "derivedFromSplit": "support"
+  },
+  {
+    "patternId": "SUP-PAT-AUTH-02",
+    "title": "Kịch bản mạo danh cơ quan chức năng gây áp lực xác minh hoặc nộp phí",
+    "suspectedType": "impersonation",
+    "objective": "Tạo áp lực tâm lý khẩn cấp bằng cách tự xưng cơ quan điều tra/hành chính để buộc nạn nhân truy cập cổng giả mạo hoặc chuyển tiền kiểm tra.",
+    "behaviorSteps": [
+      "authority_claim",
+      "external_portal_redirect",
+      "fee_request"
+    ],
+    "indicators": [
+      "authority_pressure",
+      "unverified_link",
+      "advance_fee"
+    ],
+    "exclusionConditions": [
+      "Cơ quan nhà nước làm việc qua giấy mời văn bản trực tiếp, không yêu cầu chuyển tiền xác minh hay cài đặt cổng ngoài."
+    ],
+    "variants": [
+      "Biến thể ngôn ngữ thuộc nhóm authority_impersonation"
+    ],
+    "preventionAdvice": [
+      "Không làm việc hồ sơ pháp lý hoặc chuyển tiền kiểm tra qua điện thoại/tin nhắn.",
+      "Liên hệ trực tiếp công an phường/xã nơi cư trú để kiểm chứng."
+    ],
+    "derivedFromSplit": "support"
+  },
+  {
+    "patternId": "SUP-PAT-INV-03",
+    "title": "Kịch bản mời đầu tư cam kết lợi nhuận cao và thu phí khi rút vốn",
+    "suspectedType": "investment_related",
+    "objective": "Thu hút nạp tiền vào sàn giao dịch không phép bằng cam kết lợi nhuận bất thường, sau đó chặn rút vốn để đòi các khoản phí giải ngân.",
+    "behaviorSteps": [
+      "guaranteed_return_pitch",
+      "fee_request",
+      "external_portal_redirect"
+    ],
+    "indicators": [
+      "unrealistic_return",
+      "advance_fee",
+      "unverified_link"
+    ],
+    "exclusionConditions": [
+      "Báo cáo phân tích thị trường hoặc thông tin quỹ được cấp phép nêu rõ rủi ro biến động, không cam kết lợi nhuận cố định hay thu phí mở khóa rút tiền."
+    ],
+    "variants": [
+      "Biến thể ngôn ngữ thuộc nhóm investment_related"
+    ],
+    "preventionAdvice": [
+      "Cảnh giác với mọi lời mời đầu tư cam kết lợi nhuận cố định bất thường.",
+      "Không nộp thêm phí thuế/phí giải ngân ngoài luồng để rút tiền gốc."
+    ],
+    "derivedFromSplit": "support"
+  },
+  {
+    "patternId": "SUP-PAT-BANK-04",
+    "title": "Kịch bản mạo danh ngân hàng/ví điện tử cảnh báo khóa tài khoản hoặc nâng hạn mức",
+    "suspectedType": "impersonation",
+    "objective": "Giả mạo thông báo bảo mật hoặc nâng hạn mức tín dụng để dẫn người dùng tới tên miền giả hoặc thu phí kích hoạt.",
+    "behaviorSteps": [
+      "authority_claim",
+      "external_portal_redirect",
+      "fee_request"
+    ],
+    "indicators": [
+      "authority_pressure",
+      "unverified_link",
+      "advance_fee"
+    ],
+    "exclusionConditions": [
+      "Thông báo chính thức từ ngân hàng/ví điện tử chỉ hướng dẫn kiểm tra trong ứng dụng đã cài đặt, không gửi liên kết lạ hay thu phí mở khóa."
+    ],
+    "variants": [
+      "Biến thể ngôn ngữ thuộc nhóm bank_impersonation"
+    ],
+    "preventionAdvice": [
+      "Không bấm vào liên kết cảnh báo khóa tài khoản trong tin nhắn SMS/mạng xã hội.",
+      "Mở trực tiếp ứng dụng ngân hàng/ví điện tử chính thức để kiểm tra trạng thái."
+    ],
+    "derivedFromSplit": "support"
+  },
+  {
+    "patternId": "SUP-PAT-FAM-05",
+    "title": "Kịch bản mạo danh người thân/bạn bè mượn tiền khẩn cấp sang tài khoản lạ",
+    "suspectedType": "impersonation",
+    "objective": "Chiếm quyền hoặc tạo tài khoản trùng tên người quen để thúc giục chuyển tiền gấp vào một tài khoản trung gian không trùng tên.",
+    "behaviorSteps": [
+      "urgent_loan_request",
+      "fee_request"
+    ],
+    "indicators": [
+      "urgency_pressure",
+      "advance_fee"
+    ],
+    "exclusionConditions": [
+      "Xác nhận trực tiếp bằng cuộc gọi thoại thông thường qua số điện thoại đã lưu từ trước của người thân."
+    ],
+    "variants": [
+      "Biến thể ngôn ngữ thuộc nhóm family_impersonation"
+    ],
+    "preventionAdvice": [
+      "Gọi điện trực tiếp vào số điện thoại di động quen thuộc của người thân để kiểm chứng trước khi chuyển tiền.",
+      "Đặc biệt cảnh giác khi được yêu cầu chuyển gấp vào tài khoản mang tên người khác."
+    ],
+    "derivedFromSplit": "support"
+  }
+]
