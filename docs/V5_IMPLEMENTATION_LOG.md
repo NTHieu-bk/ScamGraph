@@ -48,3 +48,67 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   4. Approve creating branch `upgrade/scamgraph-v5` and confirm next milestone (`M1` vs offline `M2` while waiting for infra).
 - **Rollback strategy:** No source code or DB schema modified; rollback is removing untracked M0 docs if undesired.
 - **Next milestone recommendation (do not execute yet):** Proceed to **M1 (V4 Live Foundation + Real PostgreSQL + V4 Live Benchmark + Staging HTTPS)** once owner supplies `AI__ApiKey` and PostgreSQL `pgvector`; or, if infra is temporarily pending, request explicit owner approval to implement **M2 (ScamGraph Protect text-first)** offline with feature flag `Features__ProtectEnabled`.
+
+---
+
+## Milestone M1.0 — Git Checkpoint
+- **Status:** `PASS`
+- **Baseline commit / current commit:** `54f4a1c4` (`main` V4) → `7e708a5` (M0 docs committed on `main` by owner) → branch `upgrade/scamgraph-v5` created at `7e708a5`
+- **Scope completed:** Created `upgrade/scamgraph-v5` without modifying `main`, reset, or force push; verified `7e708a5` contains only the 5 M0/V5 docs (`IMPLEMENT_V5.md`, `docs/V5_*.md`) and `.env` is excluded by `.gitignore`.
+- **Commands executed:** `git switch -c upgrade/scamgraph-v5`, `git log -n 3 --stat --oneline`, `git status -sb`.
+- **Blockers:** None.
+
+---
+
+## Milestone M1.1 (Part 1 — Hardening & Test Gate) — Docker & Real PostgreSQL Foundation
+- **Status:** `BLOCKED` (Code/config prep complete at `8614ec7`; execution against real PostgreSQL 17 + `pgvector` blocked pending manual Docker Desktop GUI start)
+- **Baseline commit / current commit:** `7e708a5` → `8614ec7` (`upgrade/scamgraph-v5`)
+- **Scope completed / explicitly deferred:**
+  - Completed:
+    - Verified Windows environment: `VirtualizationFirmwareEnabled = True`, WSL 2 default version `2` (`Ubuntu` and `docker-desktop` distros present, currently `Stopped`), Docker Desktop `4.99.0` installed at `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.
+    - Restricted PostgreSQL local port binding in `docker-compose.yml` from `5432:5432` to `127.0.0.1:5432:5432`.
+    - Added `POSTGRES_PASSWORD=CHANGE_ME_STRONG_LOCAL_PASSWORD` placeholder to `.env.example` and generated a unique 24-char strong password in local untracked `.env`.
+    - Implemented `[PostgresFact]` test gate in `tests/ScamGraph.IntegrationTests/PostgresRealDbTests.cs`: skips explicitly with `BLOCKED` message when `TEST_POSTGRES_CONNECTION` is unset (never falsely reports `PASS`), and fails hard (`Assert.Fail`, exit `1`) when `REQUIRE_POSTGRES_TESTS=true`.
+    - Added `M1_1_RealPostgres_Full_Workflow_Isolation_Quota_Reset_Lifecycle_And_Concurrency` covering migration, `pg_extension = vector`, `pgvector` cosine parity, workspace isolation, CSRF/role checks, pattern draft→approve→RAG→revoke lifecycle, concurrent approve race, reset cleanup, and persistent `global_quota_counters` across restart on disposable per-test PostgreSQL databases.
+  - Explicitly deferred (blocked): Starting `pgvector/pgvector:pg17` container and executing `PostgresRealDbTests` against live PostgreSQL.
+- **Files modified:**
+  - `docker-compose.yml` (loopback port binding `127.0.0.1:5432:5432`)
+  - `.env.example` (`POSTGRES_PASSWORD` placeholder)
+  - `tests/ScamGraph.IntegrationTests/PostgresRealDbTests.cs` (`[PostgresFact]` gate + real PG workflow suite)
+  - Untracked `.env` (unique local `POSTGRES_PASSWORD` populated; `AI__ApiKey` still blank)
+- **Commands executed & results:**
+  - `docker compose config -q` → Exit `0` (`PASS`)
+  - `dotnet test tests/ScamGraph.IntegrationTests --no-build --filter "FullyQualifiedName~PostgresRealDbTests"` (unset env) → Exit `0`, `Total: 2, Skipped: 2` (explicit `BLOCKED` skip)
+  - `$env:REQUIRE_POSTGRES_TESTS='true'; dotnet test ... --filter "FullyQualifiedName~R04_R05"` (unset env) → Exit `1`, `Failed: 1` (strict gate verified)
+  - `docker info` → Exit `1` (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`); `Docker Desktop.exe` did not persist when launched from non-interactive shell session.
+- **Blockers and owner actions:**
+  1. Launch **Docker Desktop** manually from Windows Start Menu / system tray and wait until **Engine running** (Linux/WSL2 engine active).
+  2. Once Docker Desktop is running, confirm so agent can execute `docker compose up -d postgres` and `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION=...` full PostgreSQL test run.
+
+---
+
+## Milestone M1.2 — Dependency Security Audit
+- **Status:** `PASS`
+- **Baseline commit / current commit:** `8614ec7` → `385e314` (`upgrade/scamgraph-v5`)
+- **Audit findings:**
+  1. **Backend NuGet (`dotnet list ScamGraph.sln package --vulnerable --include-transitive`):**
+     - Found: `SQLitePCLRaw.lib.e_sqlite3` `2.1.10` (`High`, `GHSA-2m69-gcr7-jv3q`), transitive via `Microsoft.EntityFrameworkCore.Sqlite 9.0.4` across all 4 projects (`ScamGraph.Api`, `ScamGraph.UnitTests`, `ScamGraph.IntegrationTests`, `ScamGraph.EvalRunner`).
+     - Exposure: Only executed in `SqliteFallback` local dev/test contingency; not used when `Database__Provider=Postgres` in staging/production, but packaged in API output.
+     - Resolution: Pinned compatible patch `SQLitePCLRaw.lib.e_sqlite3` `2.1.14` in `src/ScamGraph.Api/ScamGraph.Api.csproj` (commit `385e314`). Re-audit confirmed **0 vulnerable packages** across all 4 projects and `dotnet build` dropped from `4 Warning(s)` to **`0 Warning(s), 0 Error(s)`**.
+  2. **Frontend Production Dependencies (`npm --prefix src/scamgraph-web audit --omit=dev`):**
+     - Result: **`found 0 vulnerabilities`**. Zero runtime/production bundle exposure.
+  3. **Frontend Dev Dependencies (`npm --prefix src/scamgraph-web audit`):**
+     - Found 3 dev-only advisories under `vitest@3.2.7`:
+       - `@vitest/mocker <=4.1.11` (`moderate`: `GHSA-82fw-gwwq-j7x9`, `GHSA-qxg6-89mg-rqv8`)
+       - `tinypool <=2.1.1` (`critical`: `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr`)
+     - Exposure: Strictly `devDependencies` (local/CI Vitest test runner only; never bundled into `dist/` or copied into runtime Docker image).
+     - Resolution decision: Per M1.2 policy (no `npm audit fix --force`, no breaking major-version jump to `vitest@5.1.2`), accepted as documented dev-only risk with zero staging/production runtime impact; re-evaluate upgrade path post-contest or in dedicated Vite/Vitest major upgrade.
+- **Files modified:** `src/ScamGraph.Api/ScamGraph.Api.csproj` (added `SQLitePCLRaw.lib.e_sqlite3 2.1.14`).
+- **Regression tests after fix:**
+  - `dotnet list ScamGraph.sln package --vulnerable --include-transitive` → Exit `0`, **0 vulnerable packages**
+  - `dotnet build ScamGraph.sln --no-restore -m:1 -nr:false` → Exit `0`, **`0 Warning(s), 0 Error(s)`**
+  - `ScamGraph.UnitTests` → Exit `0`, `19 passed, 0 failed, 0 skipped` (`PASS`)
+  - `ScamGraph.IntegrationTests` → Exit `0`, `9 passed (SQLite/Mock), 0 failed, 2 skipped (PostgresRealDbTests BLOCKED)` (`PASS_MOCK` + honest `BLOCKED` gate)
+  - `npm --prefix src/scamgraph-web run test` → Exit `0`, `3 passed` (`PASS`)
+  - `npm --prefix src/scamgraph-web run build` → Exit `0`, `0` TS errors (`PASS`)
+- **Rollback strategy:** `git revert 385e314` restores transitive resolution of `SQLitePCLRaw.lib.e_sqlite3 2.1.10`.
