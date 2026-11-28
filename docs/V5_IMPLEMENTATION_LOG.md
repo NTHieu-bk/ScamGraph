@@ -153,3 +153,43 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - `.env` is ignored by Git (`git check-ignore .env` → `.env`); Git history scan (`git log --all -p` for `sk-proj-`) → `False` (`0` exposures); `.env.example` restored to placeholders only (`EXAMPLE_CLEAN=True`).
 - **Blocker & Owner Action Required:**
   - Add billing credits to OpenAI API account (or supply a funded OpenAI/compatible API key in `.env`), then confirm to re-run `--live-smoke`, full M1.3 live E2E, and M1.4 `v2 validation` pilot before full benchmark approval.
+
+---
+
+## Milestone M1.3 (Completed) — Live AI Foundation via Google AI Studio (Gemini Free Tier)
+- **Status:** `PASS_LIVE`
+- **Provider / Models Verified:** `Provider=Gemini` (`https://generativelanguage.googleapis.com/v1beta/openai`), `ChatModel=gemini-3.5-flash-lite`, `EmbeddingModel=gemini-embedding-001` (`EmbeddingDimension=1536`), `AI__Mode=live` (0đ on Google AI Studio Free Tier; zero code changes required in `OpenAiProviderClient`).
+- **Live Smoke Evidence (`evaluation/results/live-smoke-20261128-063814.json`):** Exit `0`, `PASS_LIVE` across all 5 live operations:
+  - `extract`: `gemini-3.5-flash-lite`, `1853 ms`, `217/166` tokens, `groundedIndicators=1`
+  - `report_embed`: `gemini-embedding-001`, `441 ms`, `dimension=1536`, `l2Norm=0.701467`
+  - `pattern_draft`: `gemini-3.5-flash-lite`, `1927 ms`, `723/367` tokens
+  - `approval_embed`: `gemini-embedding-001`, `612 ms`, `dimension=1536`
+  - `rag_assess`: `gemini-3.5-flash-lite`, `2204 ms`, `2030/455` tokens, `riskLevel=suspicious`, `citedCount=1`
+- **Full Live E2E Workflow on Docker Stack (`127.0.0.1:8088`, PostgreSQL `17.12` + `pgvector 0.8.7` + Live Gemini):**
+  - `GET /api/v1/health/live` = `200`, `GET /api/v1/health/ready` = `200`, `session.aiMode = "live"`.
+  - Unseen electric-bill refund scam (`R1`, `R2` sharing `DEMO_ACCOUNT_M13_LIVE_01`): `risk=suspicious`, `kb=no_match`, `quotes=2` grounded, `llmModel=gemini-3.5-flash-lite`, `embeddingModel=gemini-embedding-001`.
+  - `GET /reports/{r2}/similar`: `1` match (`similarity=0.725` via `pgvector`).
+  - `GET /reports/{r2}/evidence`: `1` HMAC link, `3` graph nodes, `2` graph edges → reviewed & `accepted` with audit reason.
+  - `POST /patterns/drafts` → `PAT-001 v1` (`draft_only`) → `POST /approve` → `active`.
+  - Unseen variant (`R3`: water utility persona + brand-new `DEMO_ACCOUNT_M13_VAR_99`): `risk=suspicious`, **`kb=matched`**, **`citations=[PAT-001:v1(sim=0.82)]`**, `quotes=2` grounded.
+  - `POST /patterns/{id}/revoke` → `revoked` → `R4` (post-revoke variant): **`kb=no_match`, `citeCount=0`**, while historical `R3` preserved its snapshot with `cardCurrentStatus=revoked`.
+  - Hard Negative (`R5` legitimate utility refund notice): **`risk=no_clear_indicators`**, `exclusions=2` (0 FP).
+  - Insufficient Information (`R6` short vague message): **`risk=insufficient_information`**, `unknowns=2`.
+  - Provider Failure (verified earlier against `HTTP 429`): returned `HTTP 503 AI_UPSTREAM_429`, persisted `status=failed`, `assessment=null`.
+
+---
+
+## Milestone M1.4 (Pilot Completed — Awaiting Owner Approval for Full Benchmark)
+- **Status:** `IN_PROGRESS` (Pilot completed; full benchmark held pending owner approval of model lock & execution plan)
+- **Diagnostic & Pilot Runs:**
+  1. `v2 validation --baseline ALL` (`gemini-4-hydrogen` / burst setup): aborted at `Program.cs:169` (`HTTP 503` during 10-report `C` setup).
+  2. `run-20261128-064202-v2-d-validation-live` (`gemini-4-hydrogen`, `v2 validation --baseline D`): `ErrorRate=0.8750` (`D_NO_CARDS`) / `1.0000` (`D`) due to `AI_UPSTREAM_503` and `AI_UPSTREAM_429` on flagship free-tier quota — confirms `gemini-4-hydrogen` is unsuitable for free-tier bulk evaluation.
+  3. **`run-20261128-064452-v2-d-validation-live` (`gemini-3.5-flash-lite` + `gemini-embedding-001`, `v2 validation --baseline D`, $N=8$):** Exit `0`, **`ErrorRate=0.0000` (0 errors!)**:
+     - `D_NO_CARDS`: `Coverage=0.8750` (7 decided, 1 abstained on ambiguous `CHAL-VAL-08`), `DecidedF1=1.0000` (`4 TP, 0 FP, 2 TN, 0 FN`), `DecidedFPR=0.0000`, `QuoteExistence=1.0000` (`25/25`), Median/P95 = `4128/4900 ms`, `8,614` prompt / `4,047` completion tokens (`24` logical calls).
+     - `D`: `Coverage=0.8750`, `DecidedF1=1.0000`, `DecidedFPR=0.0000`, **`PatternRecall@5=1.0000` (`4/4`)**, `QuoteExistence=1.0000` (`26/26`), Median/P95 = `4391/5748 ms`, `17,383` prompt / `4,662` completion tokens (`24` logical calls).
+     - Note: Gemini OpenAI-compat `/embeddings` returns `usage: null` (`reportEmbeddingTokens=0` reported).
+     - Actual pilot cost on Google AI Studio Free Tier: **\$0.00**.
+- **Known limitation / Risk for Full M1.4:**
+  - `.env` currently still has `AI__ChatModel=gemini-4-hydrogen` (edited externally); must lock `AI__ChatModel=gemini-3.5-flash-lite` for reliable `0%` error execution.
+  - Gemini Free Tier applies per-minute (RPM) and per-day (RPD) limits; running `v1` (`290`–`470` calls per split) continuously may need optional inter-request pacing (`--delay-ms`) or split baseline execution (`A`, `B`, `C`, `D`) if RPM triggers `429`/`503`.
+- **Next action:** Stop and present pilot report + full M1.4 execution plan to owner for approval before running full `v1`/`v2` validation & held-out test benchmarks.
