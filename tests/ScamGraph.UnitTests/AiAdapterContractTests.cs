@@ -183,6 +183,49 @@ public sealed class AiAdapterContractTests
         Assert.NotNull(uniqueSpan);
     }
 
+    [Fact]
+    public async Task M1_4_Gemini_ErrorPayloads_And_NullEmbeddingUsage_Are_Handled_Safely()
+    {
+        // Gemini OpenAI-compat 404 (array error body): fail fast without retry
+        var notFoundCalls = 0;
+        var notFoundClient = CreateClient((_, _) =>
+        {
+            notFoundCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent("""[{"error":{"code":404,"message":"Model not found","status":"NOT_FOUND"}}]""", Encoding.UTF8, "application/json")
+            });
+        });
+        var nfEx = await Assert.ThrowsAsync<ApiProblemException>(() => notFoundClient.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal(503, nfEx.StatusCode);
+        Assert.Equal("AI_UPSTREAM_404", nfEx.ErrorCode);
+        Assert.Equal(1, notFoundCalls);
+
+        // Gemini OpenAI-compat 429 RESOURCE_EXHAUSTED (array body): bounded single retry
+        var rateCalls = 0;
+        var rateClient = CreateClient((_, _) =>
+        {
+            rateCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("""[{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED"}}]""", Encoding.UTF8, "application/json")
+            });
+        });
+        var rEx = await Assert.ThrowsAsync<ApiProblemException>(() => rateClient.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal(503, rEx.StatusCode);
+        Assert.Equal("AI_UPSTREAM_429", rEx.ErrorCode);
+        Assert.Equal(2, rateCalls);
+
+        // Gemini OpenAI-compat /embeddings omitting usage field: accepted with PromptTokens == null
+        var embClient = CreateClient((_, _) => Task.FromResult(JsonOk("""
+            { "model": "gemini-embedding-001", "data": [{ "embedding": [0.6, 0.8, 0.0, 0.0] }] }
+            """)), dim: 4);
+        var emb = await embClient.EmbedAsync("type:refund_related", CancellationToken.None);
+        Assert.Equal("gemini-embedding-001", emb.Model);
+        Assert.Null(emb.PromptTokens);
+        Assert.Equal(4, emb.Vector.Length);
+    }
+
     private static HttpResponseMessage JsonOk(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")

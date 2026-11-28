@@ -279,6 +279,117 @@ public sealed class PostgresRealDbTests
         }
     }
 
+    [PostgresFact]
+    public async Task M1_4_RealPostgres_V1_To_V2_Supersede_RAG_Isolation_And_Lifecycle_Races()
+    {
+        var baseConn = RequirePostgresConnection();
+        var (dbName, testConn) = await CreateDisposableDatabaseAsync(baseConn, "scamgraph_pgrace");
+
+        try
+        {
+            await using var factory = CreatePostgresFactory(testConn, globalDailyLimit: 50);
+            using var client = new PgStatefulClient(factory);
+            await client.CreateWorkspaceAsync();
+            await client.SwitchRoleAsync("analyst");
+
+            // 1. Create & approve V1
+            var r1 = await client.SubmitAndAnalyzeAnalystAsync(
+                "Mô tả giả lập PG-V2 #1: giả danh bộ phận hỗ trợ hoàn tiền yêu cầu chuyển phí xác minh vào DEMO_ACCOUNT_PGV2_01.");
+            var cardV1Draft = await client.PostJsonAsync<PatternCardDetailResponse>(
+                "/api/v1/patterns/drafts",
+                new CreatePatternDraftRequest([r1.ReportId]));
+            var v1 = cardV1Draft.Versions.Single();
+
+            var cardV1Active = await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{cardV1Draft.PatternId}/versions/{v1.VersionId}/approve",
+                new ApprovePatternVersionRequest(v1.RevisionToken, true, "Duyệt v1 trên PostgreSQL thật."));
+            Assert.Equal("active", cardV1Active.Status);
+            Assert.Equal(v1.VersionId, cardV1Active.ActiveVersionId);
+
+            // Variant A analyzed while V1 is active -> cites V1
+            var variantA = await client.SubmitAndAnalyzeAnalystAsync(
+                "Mô tả giả lập PG-V2 variant A: giả danh hỗ trợ hoàn tiền yêu cầu đóng phí xác minh vào DEMO_ACCOUNT_PGV2_VA.");
+            Assert.Contains(variantA.Assessment!.PatternCitations, c => c.PatternId == cardV1Draft.PatternId && c.VersionNo == 1);
+
+            // 2. Create Revision V2 -> test stale PATCH update conflict -> approve V2 (superseding V1)
+            var revV2 = await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{cardV1Draft.PatternId}/revisions",
+                new CreatePatternRevisionRequest([r1.ReportId, variantA.ReportId]));
+            var v2 = revV2.Versions.Single(v => v.VersionNo == 2);
+            Assert.Equal("draft", v2.State);
+
+            var cardV2Active = await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{cardV1Draft.PatternId}/versions/{v2.VersionId}/approve",
+                new ApprovePatternVersionRequest(v2.RevisionToken, true, "Duyệt v2 thay thế v1 trên PostgreSQL thật."));
+            Assert.Equal("active", cardV2Active.Status);
+            Assert.Equal(v2.VersionId, cardV2Active.ActiveVersionId);
+            Assert.Equal("superseded", cardV2Active.Versions.Single(v => v.VersionNo == 1).State);
+            Assert.Equal("approved", cardV2Active.Versions.Single(v => v.VersionNo == 2).State);
+
+            // Stale PATCH update against already-approved V2 returns 409
+            using var stalePatch = await client.PatchAsync(
+                $"/api/v1/patterns/{cardV1Draft.PatternId}/versions/{v2.VersionId}",
+                new UpdatePatternDraftRequest(v2.RevisionToken, v2.Content));
+            Assert.Equal(HttpStatusCode.Conflict, stalePatch.StatusCode);
+
+            // 3. Variant B analyzed while V2 is active -> RAG cites ONLY V2, never superseded V1!
+            var variantB = await client.SubmitAndAnalyzeAnalystAsync(
+                "Mô tả giả lập PG-V2 variant B: giả danh hỗ trợ hoàn tiền yêu cầu đóng phí xác minh vào DEMO_ACCOUNT_PGV2_VB.");
+            Assert.Contains(variantB.Assessment!.PatternCitations, c => c.PatternId == cardV1Draft.PatternId && c.VersionNo == 2);
+            Assert.DoesNotContain(variantB.Assessment.PatternCitations, c => c.PatternId == cardV1Draft.PatternId && c.VersionNo == 1);
+
+            // Historical citation on Variant A still preserves V1 snapshot!
+            var variantAHist = await client.GetJsonAsync<AnalystReportDetailResponse>($"/api/v1/reports/{variantA.ReportId}");
+            Assert.Contains(variantAHist.Assessment!.PatternCitations, c => c.PatternId == cardV1Draft.PatternId && c.VersionNo == 1);
+
+            // 4. Race: Approve V3 vs Revoke V2 in parallel on real PostgreSQL (no 500, single active invariant)
+            var revV3 = await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{cardV1Draft.PatternId}/revisions",
+                new CreatePatternRevisionRequest([r1.ReportId, variantB.ReportId]));
+            var v3 = revV3.Versions.Single(v => v.VersionNo == 3);
+
+            var raceV3RevokeV2 = await Task.WhenAll(
+                client.PostAsync(
+                    $"/api/v1/patterns/{cardV1Draft.PatternId}/versions/{v3.VersionId}/approve",
+                    new ApprovePatternVersionRequest(v3.RevisionToken, true, "Duyệt v3 đồng thời với revoke v2.")),
+                client.PostAsync(
+                    $"/api/v1/patterns/{cardV1Draft.PatternId}/revoke",
+                    new RevokePatternCardRequest(v2.VersionId, "Thu hồi v2 đồng thời với approve v3.")));
+            Assert.All(raceV3RevokeV2, r => Assert.NotEqual(HttpStatusCode.InternalServerError, r.StatusCode));
+            Assert.Contains(raceV3RevokeV2, r => r.StatusCode == HttpStatusCode.OK);
+            foreach (var r in raceV3RevokeV2) r.Dispose();
+
+            var afterRaceCard = await client.GetJsonAsync<PatternCardDetailResponse>($"/api/v1/patterns/{cardV1Draft.PatternId}");
+            Assert.True(afterRaceCard.Versions.Count(v => v.State == "approved") <= 1);
+
+            // 5. Race: Approve draft vs Reject draft in parallel on real PostgreSQL -> strictly [OK, Conflict]
+            var card2Draft = await client.PostJsonAsync<PatternCardDetailResponse>(
+                "/api/v1/patterns/drafts",
+                new CreatePatternDraftRequest([r1.ReportId]));
+            var c2v1 = card2Draft.Versions.Single();
+            var raceApproveReject = await Task.WhenAll(
+                client.PostAsync(
+                    $"/api/v1/patterns/{card2Draft.PatternId}/versions/{c2v1.VersionId}/approve",
+                    new ApprovePatternVersionRequest(c2v1.RevisionToken, true, "Duyệt song song với từ chối.")),
+                client.PostAsync(
+                    $"/api/v1/patterns/{card2Draft.PatternId}/versions/{c2v1.VersionId}/reject",
+                    new RejectPatternVersionRequest(c2v1.RevisionToken, "Từ chối song song với duyệt.")));
+            var arStatuses = raceApproveReject.Select(r => r.StatusCode).OrderBy(c => (int)c).ToArray();
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], arStatuses);
+            foreach (var r in raceApproveReject) r.Dispose();
+
+            // 6. Reset workspace clears old cards cleanly (old card returns 404)
+            var reset = await client.PostJsonAsync<SessionInfoResponse>("/api/v1/demo/reset", new ResetWorkspaceRequest(true, false));
+            Assert.Equal(2, reset.WorkspaceGeneration);
+            using var oldCardCheck = await client.GetAsync($"/api/v1/patterns/{cardV1Draft.PatternId}");
+            Assert.Equal(HttpStatusCode.NotFound, oldCardCheck.StatusCode);
+        }
+        finally
+        {
+            await DropDisposableDatabaseAsync(baseConn, dbName);
+        }
+    }
+
     private static WebApplicationFactory<Program> CreatePostgresFactory(string postgresConn, int globalDailyLimit)
     {
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -351,6 +462,8 @@ public sealed class PostgresRealDbTests
         }
 
         public Task<HttpResponseMessage> PostAsync(string path, object body) => SendAsync(HttpMethod.Post, path, body, includeCsrf: true);
+
+        public Task<HttpResponseMessage> PatchAsync(string path, object body) => SendAsync(HttpMethod.Patch, path, body, includeCsrf: true);
 
         public Task<HttpResponseMessage> RawPostWithoutCsrfAsync(string path, object body) => SendAsync(HttpMethod.Post, path, body, includeCsrf: false);
 

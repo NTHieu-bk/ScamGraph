@@ -134,6 +134,54 @@ public sealed class EvaluationMetricsAndIntegrityTests
     }
 
     [Fact]
+    public void M1_4_Ambiguous_Decided_And_MissingEmbeddingUsage_Are_Accounted_Explicitly()
+    {
+        var split = new List<EvalReportItem>
+        {
+            MakeItem("V1", isScam: true, patternId: "P1", evPeers: []),
+            MakeItem("V2", isScam: true, patternId: "P1", evPeers: []),
+            MakeItem("V3", isScam: true, patternId: "P1", evPeers: []),
+            MakeItem("V4", isScam: true, patternId: "P1", evPeers: []),
+            MakeItem("V5", isScam: false, patternId: null, evPeers: []),
+            MakeItem("V6", isScam: false, patternId: null, evPeers: []),
+            new("V7", "validation", "benign", "unknown", false, true, null, "FAM_V7", null, "Ambiguous decided", [], []),
+            new("V8", "validation", "benign", "unknown", false, true, null, "FAM_V8", null, "Ambiguous abstain", [], [])
+        };
+
+        var outcomes = new List<SingleEvalOutcome>
+        {
+            new("D", split[0], DomainStates.RiskLevel.Suspicious, ["P1"], 2, 2, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0),
+            new("D", split[1], DomainStates.RiskLevel.Suspicious, ["P1"], 2, 2, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0),
+            new("D", split[2], DomainStates.RiskLevel.Suspicious, ["P1"], 2, 2, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0),
+            new("D", split[3], DomainStates.RiskLevel.Suspicious, ["P1"], 2, 2, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0),
+            new("D", split[4], DomainStates.RiskLevel.NoClearIndicators, [], 1, 1, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0),
+            new("D", split[5], DomainStates.RiskLevel.NoClearIndicators, [], 1, 1, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0),
+            new("D", split[6], DomainStates.RiskLevel.NoClearIndicators, [], 1, 1, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 4, RetryCalls: 1),
+            new("D", split[7], DomainStates.RiskLevel.InsufficientInformation, [], 1, 1, 100, 40, 100, 50, 0, 3, false, null, EmbeddingUsageReported: false, ActualProviderHttpCalls: 3, RetryCalls: 0)
+        };
+
+        var summary = EvaluationMetricsCalculator.Compute(
+            outcomes, split, new Dictionary<string, HashSet<string>>(), new HashSet<string> { "P1" },
+            emitsCandidatePairs: false, performsPatternRetrieval: true);
+
+        Assert.Equal(8, summary.TotalSamples);
+        Assert.Equal(6, summary.NonAmbiguousSamples);
+        Assert.Equal(2, summary.AmbiguousSamples);
+        Assert.Equal(7, summary.DecidedSamples);
+        Assert.Equal(6, summary.DecidedNonAmbiguousSamples);
+        Assert.Equal(1, summary.DecidedAmbiguousSamples);
+        Assert.Equal(0, summary.AbstainedNonAmbiguousSamples);
+        Assert.Equal(1, summary.AbstainedAmbiguousSamples);
+        Assert.Equal(summary.DecidedNonAmbiguousSamples, summary.DecidedTruePositives + summary.DecidedFalsePositives + summary.DecidedTrueNegatives + summary.DecidedFalseNegatives);
+        Assert.Equal(summary.DecidedSamples, summary.DecidedNonAmbiguousSamples + summary.DecidedAmbiguousSamples);
+        Assert.Equal(summary.TotalSamples, summary.DecidedSamples + summary.AbstainedCount + summary.ErrorCount);
+        Assert.Equal("not_reported", summary.EmbeddingUsageStatus);
+        Assert.Equal(24, summary.TotalProviderCalls);
+        Assert.Equal(25, summary.ActualProviderHttpCalls);
+        Assert.Equal(1, summary.RetryCalls);
+    }
+
+    [Fact]
     public void R15_Both_V1_And_V2_Repository_Datasets_Pass_Split_Integrity_And_Frozen_Hashes()
     {
         var repoRoot = FindRepoRoot();

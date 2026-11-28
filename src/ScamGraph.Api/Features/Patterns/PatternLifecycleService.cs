@@ -496,9 +496,18 @@ public sealed class PatternLifecycleService(
         }
         var reason = redactionService.SanitizeAuditReason(rawReason);
 
-        var card = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var card = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (card is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         var version = await db.PatternVersions
             .FirstOrDefaultAsync(v => v.WorkspaceId == workspaceId && v.PatternId == patternId && v.Id == versionId, ct)
@@ -532,6 +541,7 @@ public sealed class PatternLifecycleService(
         });
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return await GetPatternDetailAsync(patternId, ct);
     }
 
@@ -688,10 +698,17 @@ public sealed class PatternLifecycleService(
         var reason = redactionService.SanitizeAuditReason(rawReason);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        var card = await db.PatternCards
-            .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct)
-            ?? throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var card = isPg
+            ? await db.PatternCards
+                .FromSqlInterpolated($"SELECT * FROM pattern_cards WHERE \"WorkspaceId\" = {workspaceId} AND \"Id\" = {patternId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.PatternCards
+                .FirstOrDefaultAsync(c => c.WorkspaceId == workspaceId && c.Id == patternId, ct);
+        if (card is null)
+        {
+            throw new ApiProblemException(404, "PATTERN_NOT_FOUND", "Không tìm thấy Pattern Card", "Pattern Card không tồn tại.");
+        }
 
         if (card.ActiveVersionId is null || card.ActiveVersionId.Value != request.ActiveVersionId)
         {
@@ -884,10 +901,13 @@ public sealed class PatternLifecycleService(
     {
         if (ex.InnerException is Npgsql.PostgresException pgEx && pgEx.SqlState == "23505")
         {
-            return true;
+            return pgEx.ConstraintName is "PK_pattern_vectors" or "IX_pattern_versions_WorkspaceId_PatternId"
+                   || pgEx.TableName is "pattern_vectors" or "pattern_versions";
         }
 
-        if (ex.InnerException is Microsoft.Data.Sqlite.SqliteException sqEx && sqEx.SqliteErrorCode == 19)
+        if (ex.InnerException is Microsoft.Data.Sqlite.SqliteException sqEx
+            && sqEx.SqliteErrorCode == 19
+            && sqEx.SqliteExtendedErrorCode is 2067 or 1555)
         {
             return true;
         }
