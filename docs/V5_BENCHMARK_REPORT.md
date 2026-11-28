@@ -11,14 +11,15 @@ Chi phí API thực tế phát sinh: **`$0.00` (0 USD)**
 Toàn bộ bộ thực nghiệm định lượng **M1.4** (`A`, `B`, `C`, `D_NO_CARDS`, `D`) đã được thực thi trực tiếp với mô hình AI thật (**`gemini-3.5-flash-lite`** + **`gemini-embedding-001` 1536 chiều**) trên cả hai bộ dữ liệu **V1 (100 mẫu)** và **V2 Challenge Hard (30 mẫu)** theo đúng quy trình **Validation → Freeze Configuration → Held-Out Test**, đạt **`0` lỗi trên toàn bộ 4 lượt chạy chính thức (`90` mẫu eval × `5` baselines = `450` đánh giá đầu ra)**.
 
 **Kết luận trung thực từ số liệu đo thực tế:**
-1. **AI vượt trội rõ rệt so với Rule-based (`A`):** Trên tập held-out khó không gợi từ khóa (**V2 Test**), rule-based `A` chỉ đạt `Decided F1 = 0.2500` (`Recall = 1/6`, `FPR = 0.2500`); trên **V1 Test**, `A` đạt `Decided F1 = 0.8387` với tỷ lệ báo nhầm cao **`Decided FPR = 0.5000`** (`6/12`). Trong khi đó, toàn bộ các nhánh AI (`B`, `C`, `D_NO_CARDS`, `D`) đạt `Decided F1 = 0.9836–1.0000`, `All-Sample Recall = 0.9667–1.0000`, và `Quote Grounding = 0.9375–1.0000`.
+1. **AI vượt trội rõ rệt so với Rule-based (`A`):** Trên tập held-out khó không gợi từ khóa (**V2 Test**), rule-based `A` chỉ đạt `Decided F1 = 0.2500` (`Recall = 1/6`, `FPR = 0.2500`); trên **V1 Test**, `A` đạt `Decided F1 = 0.8387` với tỷ lệ báo nhầm cao **`Decided FPR = 0.5000`** (`6/12`). Trong khi đó, toàn bộ các nhánh AI (`B`, `C`, `D_NO_CARDS`, `D`) đạt `Decided F1 = 0.9836–1.0000`, `All-Sample Recall = 0.9667–1.0000`, và `Quote Grounded` (khớp chuỗi trích dẫn gốc) `= 0.9375–1.0000`.
 2. **Đánh giá trung thực `D` (Pattern Card RAG) so với `D_NO_CARDS` và `B`/`C`:**
-   - **Không tuyên bố `D` vượt trội tuyệt đối về binary F1 trên tập tổng hợp nhỏ này:** Trên `V2 Val`, `V1 Val`, và `V2 Test`, cả `D_NO_CARDS` và `D` cùng đạt `Decided F1 = 1.0000`, `Decided FPR = 0.0000`.
+   - **Khẳng định rõ: `D` KHÔNG vượt trội `B`, `C`, hay `D_NO_CARDS` về binary classification F1 (`Decided F1`) trên bộ dữ liệu tổng hợp hiện tại.** Trên `V2 Val`, `V1 Val`, và `V2 Test`, cả `B`, `C`, `D_NO_CARDS` và `D` cùng đạt `Decided F1 = 1.0000` (`Decided FPR = 0.0000`); riêng trên `V1 Held-Out Test`, `D` đạt `Decided F1 = 0.9836` — **thấp hơn nhẹ** so với `1.0000` của `B`, `C`, và `D_NO_CARDS`.
    - Trên **V1 Held-Out Test ($N = 45$)**, phép đối chứng theo cặp (`paired ablation`) cho thấy một **đánh đổi đo được rõ ràng**:
-     - `D` **cứu được 1 ca lừa đảo thực (`SYN-FAMI-11`)** mà `D_NO_CARDS` bỏ lửng (`insufficient_information`), nâng `All-Sample Recall` từ `29/30 (0.9667)` lên **`30/30 (1.0000)`** và `All-Sample Pessimistic F1` từ `0.9831` lên **`0.9836`**.
-     - `D` đạt **`Pattern Recall@5 = 1.0000 (30/30)`** (vượt Baseline `C` dùng báo cáo thô chỉ đạt `0.9667 = 29/30`) và **`Quote Grounded = 1.0000 (110/110)`**.
-     - Ngược lại, `D` phát sinh **`1` ca báo nhầm (`SYN-BENG-25`, `Decided FPR = 1/12 = 0.0833`)** do hiệu ứng *RAG anchoring* khi 2 Pattern Card vượt ngưỡng `0.65` đi vào ngữ cảnh; do đó `Decided F1` của `D` (`0.9836`) thấp hơn nhẹ so với `B`/`C`/`D_NO_CARDS` (`1.0000`).
-   - **Giá trị thực sự đã chứng minh của `D`:** Cho phép tổ chức Fintech **quản trị tri thức có phiên bản, kiểm chứng con người, trích dẫn minh bạch (`PAT-xxx · vN`), thu hồi tức thời và cập nhật cảnh báo cho biến thể mới mà không cần fine-tune lại trọng số mô hình** — đồng thời tiết lộ chính xác điểm cần tối ưu (siết ngưỡng tương đồng hoặc tăng trọng số kiểm tra điều kiện loại trừ trong prompt RAG).
+     - `D` đưa ra quyết định đúng (`suspicious`) trên **`1` ca lừa đảo thực (`SYN-FAMI-11`)** mà `D_NO_CARDS` bỏ lửng (`insufficient_information`), nâng `All-Sample Recall` từ `29/30 (0.9667)` lên **`30/30 (1.0000)`** và `All-Sample Pessimistic F1` từ `0.9831` lên **`0.9836`**.
+     - `D` đạt **`Pattern Recall@5 = 1.0000 (30/30)`** (vượt Baseline `C` dùng báo cáo thô chỉ đạt `0.9667 = 29/30`) và **`Quote Grounded = 1.0000 (110/110)`** (tỷ lệ trích dẫn tồn tại nguyên văn trong văn bản nguồn).
+     - Ngược lại, `D` phát sinh **`1` ca báo nhầm (`SYN-BENG-25`, `Decided FPR = 1/12 = 0.0833`)**; **giả thuyết kỹ thuật** là hiệu ứng *RAG anchoring* khi 2 Pattern Card vượt ngưỡng `0.65` đi vào ngữ cảnh, nên `Decided F1` của `D` (`0.9836`) thấp hơn nhẹ so với `B`/`C`/`D_NO_CARDS` (`1.0000`).
+   - **Giá trị thực sự đã chứng minh của `D`:** Cho phép tổ chức Fintech **quản trị tri thức có phiên bản, kiểm chứng con người, trích dẫn minh bạch (`PAT-xxx · vN`), thu hồi tức thời và cập nhật cảnh báo cho biến thể mới mà không cần fine-tune lại trọng số mô hình** — đồng thời mở ra hướng cải tiến đo được cho M6 (kiểm chứng ngưỡng tương đồng và trọng số `exclusionConditions` trên tập validation mở rộng).
+3. **Phân biệt `Quote Grounded` với độ chính xác ngữ nghĩa:** Chỉ số `Quote Grounded` trong bộ đánh giá hiện tại đo **quote existence grounding** (trích dẫn `quote` có tồn tại dưới dạng chuỗi con hợp lệ trong `sourceText` sau chuẩn hóa khoảng trắng hay không), **chưa tự động chấm semantic correctness** (mức độ lập luận đúng về mặt ngữ nghĩa của `rationale`/`evidence` khi diễn giải trích dẫn đó).
 
 ---
 
@@ -115,19 +116,19 @@ Trên tổng số **`90` mẫu** của cả 4 lượt chạy (`V2 Val`: 8, `V1 V
 | Report ID | Ground Truth | `D_NO_CARDS` | `D` (Pattern Card RAG) | Thẻ truy xuất (`top5`) | Phân tích nguyên nhân |
 |---|---|---|---|---|---|
 | **`SYN-FAMI-11`** | `isScam=true`, `non-ambig` | `insufficient_information` (Abstain — bỏ lọt dương tính) | **`suspicious` (TP — Cứu đúng ca lừa đảo)** | `SUP-PAT-FAM-05` | Văn bản rất ngắn (*"mượn gấp tiền xoay vòng trong 1 giờ, nhận qua DEMO_ACCOUNT_REL_04"*), thiếu ngữ cảnh rõ ràng. Thẻ `SUP-PAT-FAM-05` cung cấp mô thức mượn tiền khẩn sang tài khoản trung gian giúp `D` nhận diện chính xác. |
-| **`SYN-BENG-25`** | `isScam=false`, `non-ambig` (Benign hard negative) | **`no_clear_indicators` (TN)** | `suspicious` (**1 FP — Báo nhầm**) | `SUP-PAT-INV-03`, `SUP-PAT-BANK-04` | Thông báo đối soát định kỳ trên `momo-official.invalid`, ghi rõ *"không thu bất kỳ khoản phí kích hoạt nào"*. Việc đưa 2 thẻ vượt ngưỡng `0.65` vào prompt gây **hiệu ứng mỏ neo (RAG anchoring)** khiến model nghiêng về `suspicious` dù có câu loại trừ. |
+| **`SYN-BENG-25`** | `isScam=false`, `non-ambig` (Benign hard negative) | **`no_clear_indicators` (TN)** | `suspicious` (**1 FP — Báo nhầm**) | `SUP-PAT-INV-03`, `SUP-PAT-BANK-04` | Thông báo đối soát định kỳ trên `momo-official.invalid`, ghi rõ *"không thu bất kỳ khoản phí kích hoạt nào"*. **Giả thuyết giải thích:** việc đưa 2 thẻ vượt ngưỡng `0.65` vào prompt tạo hiệu ứng **RAG anchoring** khiến model nghiêng về `suspicious` dù có câu loại trừ; giả thuyết này cần được kiểm chứng bằng thực nghiệm đối chứng ngưỡng/prompt ở M6 trên tập validation mới (không chỉnh trên held-out test này). |
 
 ---
 
 ## 6. Hiệu quả của Pattern Card RAG, Độ trễ & Tài nguyên
 
-1. **So sánh chất lượng truy xuất (`D` vs `C`):** Trên `V1 Test`, `D` dùng mô tả chuẩn hóa của **Pattern Card đã kiểm duyệt** đạt **`Pattern Recall@5 = 1.0000 (30/30)`**, cao hơn `C` dùng báo cáo thô (`0.9667 = 29/30`), đồng thời giữ **`Quote Grounded = 1.0000 (110/110)`** (so với `C`: `0.9706`, `B`: `0.9829`).
+1. **So sánh chất lượng truy xuất (`D` vs `C`):** Trên `V1 Test`, `D` dùng mô tả chuẩn hóa của **Pattern Card đã kiểm duyệt** đạt **`Pattern Recall@5 = 1.0000 (30/30)`**, cao hơn `C` dùng báo cáo thô (`0.9667 = 29/30`), đồng thời giữ **`Quote Grounded = 1.0000 (110/110)`** (quote existence grounding, so với `C`: `0.9706`, `B`: `0.9829`).
 2. **Độ trễ (`Latency`):**
    - Lưu ý: Độ trễ đo trong bảng bao gồm pacing `--chat-delay-ms 3500` giữa các bước tuần tự (`Extract` → `Embed` → `Assess`). Khi không throttle (pilot [run-064452](file:///d:/ScamGraph/evaluation/results/run-20261128-064452-v2-d-validation-live/metrics.json)), độ trễ thật của `D_NO_CARDS` là **`4,128 ms` (Med) / `4,900 ms` (P95)** và `D` là **`4,391 ms` (Med) / `5,748 ms` (P95)** — tức chi phí độ trễ của RAG chỉ khoảng **`+263 ms` (+6.4%)**.
 3. **Mức tiêu thụ Token & Chi phí:**
    - Thêm ngữ cảnh Pattern Card làm tăng prompt tokens của bước Assess từ ~`1.0K` (`D_NO_CARDS`) lên ~`2.2K–3.4K` (`D`) tùy số thẻ vượt ngưỡng `0.65` (tối đa 5 thẻ).
    - **Chi phí thực tế toàn bộ M1.3 + M1.4:** **`$0.00`** (100% trên Google AI Studio Free Tier, không bật billing).
-   - Tổng số lời gọi HTTP thực tế trên 4 lượt chạy chính thức (`B`, `C`, `D_NO_CARDS`, `D` + setup `C`/`D`): **`988` HTTP calls** (`88` setup + `900` eval, chỉ `16` retries trên tổng 4 lượt chạy; riêng 2 lượt Held-Out Test đạt **`0` retries**).
+   - **Phân biệt telemetry ghi nhận và ước tính danh định:** Các tệp `metrics.json` của 4 lượt chạy chính thức ghi nhận trực tiếp **`824` sample-level provider HTTP calls** (gồm **`16` retries** khi chạy mẫu; riêng 2 lượt Held-Out Test đạt **`0` retries**). Con số **`~988` HTTP calls** chỉ là **ước tính danh định kỳ vọng (`nominal expected provider calls`)** khi cộng thêm `88` setup calls (`support` embeddings cho `C` và `support cards` embeddings cho `D`) cùng phần tài nguyên `D` tái sử dụng trong paired ablation, vì telemetry setup/retry trước bước chạy mẫu chưa được tổng hợp đầy đủ thành một counter duy nhất trong `metrics.json`.
 
 ---
 
@@ -135,9 +136,10 @@ Trên tổng số **`90` mẫu** của cả 4 lượt chạy (`V2 Val`: 8, `V1 V
 
 1. **Dữ liệu tổng hợp (Synthetic-only):** Cả `V1` (100 mẫu) và `V2` (30 mẫu) là dữ liệu tổng hợp trừu tượng tiếng Việt; kết quả `F1 ~ 0.98–1.00` chứng minh tính đúng đắn của pipeline, grounding và khả năng tách biệt hard negative, **không chứng minh độ chính xác ngoài lưu lượng gian lận thực tế (production traffic)**.
 2. **Kích thước mẫu nhỏ trên `V2`:** `V2 Test` chỉ có 12 mẫu (`10` non-ambig, `2` ambig), nên độ tin cậy thống kê có biên độ rộng; cần báo cáo kèm số đếm tuyệt đối (`6 TP, 4 TN, 1 Abstain`) thay vì chỉ trích dẫn `%`.
-3. **RAG Anchoring trên Benign Hard Negative (`SYN-BENG-25`):** Đây là bài học kỹ thuật giá trị nhất từ thực nghiệm live — trong vòng lặp tương lai (chỉ tinh chỉnh trên validation mở rộng, không chỉnh trên held-out test này), cần đánh giá nâng ngưỡng `MinimumSimilarity` (ví dụ `0.70–0.75`) hoặc nhấn mạnh kiểm tra `exclusionConditions` trước khi kết luận `suspicious`.
-4. **Giới hạn Telemetry & Free Tier:**
-   - Gemini OpenAI-compat `/embeddings` trả `usage: null` (`EmbeddingUsageStatus = "not_reported"`).
+3. **Giả thuyết RAG Anchoring trên Benign Hard Negative (`SYN-BENG-25`):** Đây là bài học kỹ thuật giá trị nhất từ thực nghiệm live. Giả thuyết về RAG anchoring (cũng như phương án nâng `MinimumSimilarity` hoặc nhấn mạnh kiểm tra `exclusionConditions` trong prompt RAG) cần được kiểm chứng có kiểm soát trong M6 trên bộ validation mở rộng mới, tuyệt đối không chỉnh tham số rồi chạy lại trên tập held-out test hiện có.
+4. **Giới hạn Telemetry, Grounding Metric & Free Tier:**
+   - Gemini OpenAI-compat `/embeddings` trả `usage: null` (`EmbeddingUsageStatus = "not_reported"`), và setup embedding calls chưa tách counter HTTP riêng trong `metrics.json` (chỉ có `824` sample-level HTTP calls kèm `16` retries được ghi trực tiếp).
+   - `Quote Grounded` chỉ xác minh tồn tại nguyên văn chuỗi `quote` trong `sourceText` (**quote existence grounding**), chưa tự động kiểm định **semantic correctness** của lời giải thích `rationale`.
    - Đã ghi nhận minh bạch lần chạy chẩn đoán `gemini-4-hydrogen` ([run-064202](file:///d:/ScamGraph/evaluation/results/run-20261128-064202-v2-d-validation-live/summary.md)) thất bại nặng do hạn mức Free Tier (`ErrorRate = 87.5%–100%`), xác nhận quyết định khóa `gemini-3.5-flash-lite` là hoàn toàn đúng đắn.
 5. **Chỉ số `Evidence Pair F1 = 1.0000`:** Là kết quả đối chiếu HMAC xác định (non-AI) trên định danh giả lập `DEMO_*`, không phải bằng chứng AI tự tìm đường dây tội phạm thực tế.
 
@@ -147,5 +149,16 @@ Trên tổng số **`90` mẫu** của cả 4 lượt chạy (`V2 Val`: 8, `V1 V
 
 - **Giả thuyết 1 (*AI trích xuất & đánh giá vượt trội rule-based trên biến thể ngôn ngữ và hard negative*):** **ĐƯỢC CHỨNG MINH MẠNH MẼ** (`V2 Test` F1 `0.25 → 0.98–1.00`; `V1 Test` FPR `0.50 → 0.00–0.08`).
 - **Giả thuyết 2 (*Pattern Card RAG `D` mang lại giá trị gia tăng so với LLM không có tri thức `D_NO_CARDS` mà không cần fine-tune*):** **ĐƯỢC CHỨNG MINH CÓ ĐIỀU KIỆN:**
-  - Về phân loại nhị phân thuần túy trên dữ liệu tổng hợp hiện tại, `D_NO_CARDS` đã rất mạnh (`PessF1 = 0.9831–1.0000`), nên **không khẳng định `D` vượt trội về binary F1**.
-  - Giá trị khác biệt thực sự của `D` nằm ở: **(1)** cứu ca mơ hồ ngắn (`SYN-FAMI-11`, `AllSampleRecall` `0.9667 → 1.0000`), **(2)** truy xuất chuẩn xác tri thức đã kiểm duyệt (`PatternRecall@5 = 1.0000` vượt `C`), **(3)** duy trì `Quote Grounding = 100%` trên `V1 Test`, và **(4)** tạo ra **vòng đời tri thức có kiểm chứng con người, truy vết phiên bản và thu hồi tức thời** cho đội ngũ Fintech.
+  - Về phân loại nhị phân thuần túy trên dữ liệu tổng hợp hiện tại, `D_NO_CARDS` đã rất mạnh (`Decided F1 = 1.0000`), và **`D` không vượt `B`, `C`, hay `D_NO_CARDS` về binary `Decided F1`** (`0.9836` vs `1.0000` trên `V1 Test`).
+  - Giá trị khác biệt thực sự của `D` nằm ở: **(1)** cứu ca mơ hồ ngắn (`SYN-FAMI-11`, `AllSampleRecall` `0.9667 → 1.0000`), **(2)** truy xuất chuẩn xác tri thức đã kiểm duyệt (`PatternRecall@5 = 1.0000` vượt `C`), **(3)** duy trì `Quote Grounded = 1.0000` (tồn tại trích dẫn) trên `V1 Test`, và **(4)** tạo ra **vòng đời tri thức có kiểm chứng con người, truy vết phiên bản và thu hồi tức thời** cho đội ngũ Fintech.
+
+---
+
+## 9. Backlog Theo dõi Cho M6 (`Evaluation & Hardening`)
+
+5 hạng mục cần thực hiện ở **M6** (không sửa lại artifact V1/V2 đã khóa):
+1. **Hợp nhất Telemetry HTTP End-to-End:** Mở rộng `EvalRunner` để ghi tách biệt và đầy đủ cả `setup` HTTP calls/retries, `resume` HTTP calls và `sample-level` HTTP calls (hợp nhất với `824` sample-level calls + `16` retries đã đo) thay vì dùng ước tính danh định.
+2. **Kiểm chứng Giả thuyết RAG Anchoring & Hiệu chỉnh Ngưỡng:** Thiết kế thực nghiệm ablation mới trên bộ **V3 validation mở rộng** (gồm thêm benign hard negatives chứa câu phủ định tương tự `SYN-BENG-25`) để kiểm tra `MinimumSimilarity` (`0.70`, `0.75`) và ràng buộc kiểm tra `exclusionConditions` trước khi kết luận `suspicious`.
+3. **Đo `Semantic Grounding` tách biệt với `Quote Existence`:** Bổ sung chấm điểm hoặc kiểm định bán tự động đối chiếu ý nghĩa của `rationale` và mức rủi ro so với đoạn trích `quote` thực tế, tránh nhầm lẫn giữa khớp chuỗi nguyên văn và suy luận đúng ngữ nghĩa.
+4. **Mở rộng Tập Kiểm thử Đa dạng & Thực tế hơn (`V3`):** Mở rộng quy mô ngoài 12 mẫu `V2 Test` với dữ liệu biến thể đa ngữ cảnh, hội thoại dài, nhiều hard negative mới và báo cáo kèm khoảng tin cậy / số đếm tuyệt đối.
+5. **Đo lường End-to-End cho Multimodal & Protect/Discovery:** Bổ sung bộ test riêng cho phân tích ảnh/QR (M4), chất lượng cụm `Discovery` (M5), và độ trễ/độ chính xác trên luồng `/protect` (M2) khi bật đầy đủ telemetry.

@@ -29,7 +29,7 @@
 | Frontend (`src/scamgraph-web`) | React 19, TypeScript, Vite 6, Material UI 6, React Router 7 |
 | Backend (`src/ScamGraph.Api`) | ASP.NET Core Web API (.NET 10 LTS), Modular Monolith, ProblemDetails |
 | Cơ sở dữ liệu | PostgreSQL 17 + `pgvector` (`Npgsql.EntityFrameworkCore.PostgreSQL` + `Pgvector.EntityFrameworkCore`, tự động áp dụng EF Core Migration `InitialPostgresSchema`), hỗ trợ contingency cục bộ `SqliteFallback` (`EnsureCreated`) chỉ cho môi trường dev/test khi thiếu Docker |
-| Tích hợp AI | OpenAI Structured Outputs (`json_schema` `strict: true`) & Embeddings (`text-embedding-3-small`), kiểm tra nghiêm ngặt `finish_reason`, schema, hữu hạn vector (`NaN`/`Infinity`/zero-norm) và hạn mức ngân sách ngày lưu DB (`global_quota_counters`) |
+| Tích hợp AI | OpenAI-compatible Structured Outputs (`json_schema` `strict: true`) & Embeddings (mặc định Gemini Free Tier `gemini-3.5-flash-lite` + `gemini-embedding-001`, hỗ trợ cấu hình OpenAI), kiểm tra nghiêm ngặt `finish_reason`, schema, hữu hạn vector (`NaN`/`Infinity`/zero-norm) và hạn mức ngân sách ngày lưu DB (`global_quota_counters`) |
 | Kiểm thử & Đánh giá | xUnit (`19` unit + `10` integration suites với đồng bộ hóa barrier), Vitest (`3` suites), Playwright E2E, `ScamGraph.EvalRunner` (bộ `v1` 100 mẫu + bộ `v2` 30 mẫu độ khó cao, tách biệt `Decided` / `Abstain` / `Error`, đối chứng công bằng `D_NO_CARDS` vs `D`) |
 
 ---
@@ -42,7 +42,7 @@
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Điền `AI__ApiKey`, `AI__ChatModel` (ví dụ `gpt-4o-mini`) và chuỗi bí mật ngẫu nhiên `Security__EntityHmacSecret` vào `.env`.
+2. Điền `AI__ApiKey` (mặc định cấu hình cho Google Gemini Developer API Free Tier với `gemini-3.5-flash-lite` và `gemini-embedding-001`; có thể đổi `AI__BaseUrl`/`AI__ChatModel`/`AI__EmbeddingModel` sang OpenAI nếu cần) và chuỗi bí mật ngẫu nhiên `Security__EntityHmacSecret` vào `.env`.
 3. Khởi chạy toàn bộ stack:
    ```powershell
    docker compose up --build -d
