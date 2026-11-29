@@ -1,8 +1,8 @@
 # ScamGraph V5 — Kế hoạch & Kiến trúc Triển khai Public Staging (`M1.5`: `V5_STAGING_HOSTING_PLAN.md`)
 
 Ngày cập nhật: `2026-11-29`  
-Trạng thái Gate **`G1`**: **`BLOCKED`** *(Đã hoàn tất chuẩn bị kỹ thuật `M1.5A–M1.5D` & `M1.5F`; chờ Chủ dự án tạo Neon + Render tại `M1.5E` và chạy nghiệm thu External Live HTTPS `M1.5G–M1.5H`)*  
-Phương án đã được Chủ dự án chốt: **Render Free Web Service (`1` Docker container, `512 MB` RAM, Singapore) + Neon Free PostgreSQL 17 (`pgvector`, `1 GB`) + Google Gemini Free Tier (`\$0`)**.
+Trạng thái Gate **`G1`**: **`PASS` / `PASS_LIVE`** *(Đã triển khai thành công lên `https://scamgraph-v5.onrender.com` qua `M1.5E` và vượt qua External Smoke `M1.5F` + External Live E2E `M1.5G` tại [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md))*  
+Phương án đã được Chủ dự án chốt & triển khai: **Render Free Web Service (`1` Docker container, `512 MB` RAM, Singapore) + Neon Free PostgreSQL 17 (`pgvector`, `1 GB`) + Google Gemini Free Tier (`\$0`, giới hạn xác minh `15 RPM` / `250K TPM` / `500 RPD`)**.
 
 ---
 

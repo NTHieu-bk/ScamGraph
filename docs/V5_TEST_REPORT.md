@@ -81,6 +81,15 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 
 ---
 
+## 1G. Kết quả Kiểm thử Public HTTPS Staging (`M1.5F` & `M1.5G`, `https://scamgraph-v5.onrender.com`, `2026-11-29`)
+
+| Hạng mục | Lệnh / URL | Exit Code | Chế độ AI | Kết quả Thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| Public Health & Readiness + Zero-AI External Smoke (`M1.5F`) | `STAGING_URL=https://scamgraph-v5.onrender.com RUN_LIVE_ANALYZE=false node scripts/staging-live-smoke.mjs` | `0` | **`AI__Mode=live`** (`0` AI calls) | `/health/live` `200` (`622–638 ms`), `/health/ready` `200` (`107–278 ms`), JS bundle `0` secret leak, `sg_session`/`sg_csrf` `Secure; HttpOnly/non-HttpOnly; SameSite=Lax`, CSRF `403`, RBAC `403`, cross-workspace `404` (`WS-265B72`/`WS-AAB007`), `/dashboard/overview` & `/discovery/scan` `200` ([`v5-staging-smoke.sanitized.json`](./evidence/v5-staging-smoke.sanitized.json)) | **`PASS_LIVE`** |
+| External Live E2E (`M1.5G`: Protect + Discovery + Draft/Approve/Match/Revoke + Mobile + Render IP `429`) | `STAGING_URL=https://scamgraph-v5.onrender.com node scripts/external-live-acceptance.mjs` + HTTP `429` probe | `0` *(luồng chính `WS-FA940F` + `429` probe)* | **`AI__Mode=live`** (`gemini-3.5-flash-lite` + `gemini-embedding-001`) | `WS-FA940F`: Protect `Khoan chuyển tiền!` (`allGrounded=true`, `leakedKeys=[]`) → 3 báo cáo + Discovery scan (`0` AI) → `PAT-001` draft (`activeCards=0`) → Approve `PAT-001 v1` → biến thể mới RAG `matched` (`"Thủ đoạn tương tự"`) → Revoke (`activeCards=0`, lịch sử giữ `cardCurrentStatus=revoked`) + Mobile `390×844` (`overflow <= 2px`) + Proxy Client-IP `429 WORKSPACE_CREATE_RATE_LIMIT`; 8 ảnh tại `docs/screenshots/v5-staging/` & [`V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md) | **`PASS_LIVE`** |
+
+---
+
 ## 2. Ma trận Kiểm thử V5 (`V5-R01` – `V5-L02` theo `IMPLEMENT_V5.md` §13)
 
 | ID | Nhóm | Trạng thái hiện tại | Ghi chú / Bằng chứng |
@@ -95,4 +104,4 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 | `V5-D01` – `V5-D14` | M3 Emerging Scam Discovery + M3.1 concurrency hardening | **`PASS` / `PASS_LIVE`** | `25/25` unit, M3 + M3.1 real PostgreSQL race tests (`0` skipped), `4/4` `DiscoveryPage.test.tsx`, Playwright E2E, Live Gemini demo ([`V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md)). |
 | `V5-W01` – `V5-W02` | M4 Fraud Intelligence Workspace (`GET /api/v1/dashboard/overview`, `RepeatableRead`, RBAC, zero AI calls, Analyst Sidebar/Drawer) | **`PASS` / `PASS_LIVE`** | `DashboardIntegrationTests` (SQLite + PG 17 thật), `3/3` `DashboardPage.test.tsx`, Playwright E2E, Live Gemini Docker + 7 screenshots ([`V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md)). |
 | `V5-I01` – `V5-I05` | M5 Optional Multimodal Image | `NOT_RUN` | Tùy chọn (`OPTIONAL`). |
-| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Script `staging-live-smoke.mjs` & `external-live-acceptance.mjs` đã sẵn sàng + chạy đạt trên Docker `512 MB`; chờ Owner deploy Render + Neon (`M1.5E`) để chạy trên URL HTTPS công khai (`M1.5G`). |
+| `V5-L01` – `V5-L02` | Public HTTPS External E2E | **`PASS_LIVE`** | Đã chạy qua `https://scamgraph-v5.onrender.com` (`M1.5F` zero-AI smoke + `M1.5G` live Protect/RAG/Revoke/Mobile/429); chi tiết tại [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md). |

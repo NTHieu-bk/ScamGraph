@@ -1,0 +1,51 @@
+{
+  "baseUrl": "https://scamgraph-v5.onrender.com",
+  "isHttps": true,
+  "runLiveAnalyze": false,
+  "checkedAtUtc": "2026-11-29T04:44:29.011Z",
+  "checks": {
+    "health": {
+      "live": "200",
+      "ready": "200"
+    },
+    "spaBundleSecretScan": {
+      "assetsChecked": 1,
+      "clean": true
+    },
+    "cookiesAndSession": {
+      "wsADisplayId": "WS-265B72",
+      "wsBDisplayId": "WS-AAB007",
+      "aiMode": "live",
+      "features": {
+        "protectEnabled": true,
+        "discoveryEnabled": true,
+        "dashboardEnabled": true,
+        "imageInputEnabled": false
+      },
+      "sgSessionAttrs": {
+        "hasHttpOnly": true,
+        "hasSecure": true,
+        "sameSite": "lax"
+      },
+      "sgCsrfAttrs": {
+        "hasHttpOnly": false,
+        "hasSecure": true,
+        "sameSite": "lax"
+      }
+    },
+    "csrfRejection": true,
+    "reporterRbacBlocked": true,
+    "workspaceIsolationAndReporterProjection": true,
+    "analystDashboardAndDiscoveryZeroAi": {
+      "totalReports": 1,
+      "pendingReports": 1,
+      "trendBuckets": 7,
+      "scanScannedCount": 0
+    }
+  },
+  "latencyMs": {
+    "healthLive": 622,
+    "healthReady": 107
+  },
+  "errors": []
+}

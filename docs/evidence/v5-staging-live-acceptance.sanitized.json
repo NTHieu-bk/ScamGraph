@@ -1,0 +1,108 @@
+{
+  "baseUrl": "https://scamgraph-v5.onrender.com",
+  "executedAtUtc": "2026-11-29T04:46:50.477Z",
+  "coldStartOrWarmReadyMs": 334,
+  "protect": {
+    "wsADisplayId": "WS-FA940F",
+    "scamHeading": "Khoan chuyển tiền!",
+    "firstReportAudit": {
+      "status": "analyzed",
+      "riskLevel": "suspicious",
+      "indicatorCount": 1,
+      "allGrounded": true,
+      "leakedKeys": []
+    }
+  },
+  "discoveryAndLifecycle": {
+    "discoveryScan": {
+      "totalCandidates": 0,
+      "firstCandidate": null
+    },
+    "draftOrigin": "investigation_fallback",
+    "approved": true,
+    "variantHeading": "Khoan chuyển tiền!",
+    "variantCheckBeforeRevoke": {
+      "variantReportId": "07361ea7-5279-40d5-b2fd-92d6f8650e4a",
+      "riskLevel": "suspicious",
+      "retrievalStatus": "matched"
+    },
+    "variantMatchVisible": true,
+    "historicalAfterRevoke": {
+      "knowledgeStatus": "matched",
+      "citations": [
+        {
+          "patternCode": "PAT-001",
+          "versionNo": 1,
+          "cardCurrentStatus": "revoked"
+        }
+      ],
+      "leakedKeys": []
+    }
+  },
+  "workspace": {
+    "beforeApprove": {
+      "period": {
+        "totalReports": 3,
+        "analyzedReports": 3,
+        "suspiciousReports": 3,
+        "insufficientInformationReports": 0,
+        "noClearIndicatorsReports": 0,
+        "unknownAssessmentReports": 0,
+        "pendingReports": 0,
+        "analyzingReports": 0,
+        "failedReports": 0
+      },
+      "knowledge": {
+        "activeCards": 0,
+        "draftVersions": 1
+      },
+      "queues": {
+        "pendingReports": 0,
+        "failedReports": 0,
+        "evidenceCandidates": 1,
+        "draftVersions": 1,
+        "discoveryPending": 0,
+        "discoveryStaleExcluded": 0
+      }
+    },
+    "afterRevoke": {
+      "period": {
+        "totalReports": 4,
+        "analyzedReports": 4,
+        "suspiciousReports": 4,
+        "insufficientInformationReports": 0,
+        "noClearIndicatorsReports": 0,
+        "unknownAssessmentReports": 0,
+        "pendingReports": 0,
+        "analyzingReports": 0,
+        "failedReports": 0
+      },
+      "knowledge": {
+        "activeCards": 0,
+        "draftVersions": 0
+      },
+      "queues": {
+        "pendingReports": 0,
+        "failedReports": 0,
+        "evidenceCandidates": 1,
+        "draftVersions": 0,
+        "discoveryPending": 0,
+        "discoveryStaleExcluded": 0
+      }
+    }
+  },
+  "isolationAndGuards": {},
+  "screenshots": [
+    "docs/screenshots/v5-staging/01-staging-protect-result-desktop.png",
+    "docs/screenshots/v5-staging/02-staging-protect-history.png",
+    "docs/screenshots/v5-staging/03-staging-discovery-desktop.png",
+    "docs/screenshots/v5-staging/04-staging-workspace-desktop.png",
+    "docs/screenshots/v5-staging/05-staging-patterns-approved-desktop.png",
+    "docs/screenshots/v5-staging/06-staging-protect-rag-match-desktop.png",
+    "docs/screenshots/v5-staging/07-staging-mobile-analyst-drawer.png",
+    "docs/screenshots/v5-staging/08-staging-mobile-protect.png"
+  ],
+  "errors": [
+    "Error: Fresh WS_4 saw -1 leaked reports"
+  ]
+}

@@ -327,3 +327,15 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - `npm --prefix src/scamgraph-web run test && build`: **`17/17` Vitest**, `tsc -b && vite build` `0` errors.
   - Playwright E2E (`127.0.0.1:5095`, `ASPNETCORE_ENVIRONMENT=Testing`): **`5/5` passed (`13.3s`)**.
   - Production Docker container under `--memory=512m` (`DOTNET_GCHeapHardLimitPercent=75`): ready in `3507 ms`, **`65.17 MiB / 512 MiB` (`12.73%`)**, local `staging-live-smoke.mjs` (`0` AI calls) → `PASS_STAGING_SMOKE`.
+
+---
+
+## Milestone M1.5 Closure (`M1.5E–M1.5H`, `2026-11-29`) — Public HTTPS Deployment & Gate `G1 = PASS`
+- **Status:** **`PASS_LIVE`** (**`G1 = PASS`**; **`G7` remains `BLOCKED`** awaiting M6 & M7)
+- **Public Staging Environment (`\$0`):**
+  - URL: `https://scamgraph-v5.onrender.com` (Render Free Docker Web Service, `1` replica, `512 MB` RAM, Singapore, deployed from `upgrade/scamgraph-v5` commit `80ca587`) + Neon Free PostgreSQL 17 + `pgvector` + Google Gemini Free Tier (`15 RPM`, `250K TPM`, `500 RPD` verified on Google AI Studio).
+- **External Smoke (`M1.5F`, `0` AI calls):** `staging-live-smoke.mjs` passed against `https://scamgraph-v5.onrender.com` (`v5-staging-smoke.sanitized.json`): `/health/live` `200` (`622 ms`), `/health/ready` `200` (`107 ms`), SPA JS bundle `0` secret leaks, `sg_session`/`sg_csrf` `Secure; SameSite=Lax`, CSRF `403`, Analyst RBAC `403`, cross-workspace `404` (`WS-265B72` vs `WS-AAB007`), `/dashboard/overview` & `/discovery/scan` `200`.
+- **External Live Acceptance (`M1.5G`):** Ran against `https://scamgraph-v5.onrender.com` (`v5-staging-live-acceptance.sanitized.json`, 8 screenshots in `docs/screenshots/v5-staging/`):
+  - `WS-FA940F` Protect task-scam #1 (`Khoan chuyển tiền!`, `allGrounded=true`, `leakedKeys=[]`) → 3 reports + `0`-AI Discovery scan (`cohesiveClusterCount=0` fallback cleanly to `/investigation`) → `PAT-001` `draft_only` (`activeCards=0`) → Approve `PAT-001 · v1` → unseen variant RAG matched (`"Thủ đoạn tương tự"`, `retrievalStatus=matched`) → Revoke (`activeCards=0`, historical citation `PAT-001 v1` preserved with `cardCurrentStatus=revoked`) + mobile `390×844` drawer & Protect (`overflow <= 2px`).
+  - Verified live Render proxy IP rate limiting (`HTTP 429 WORKSPACE_CREATE_RATE_LIMIT` after 5 workspace creates/hour from the test client IP).
+- **Release Docs (`M1.5H`):** Created [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md) and updated [`docs/V5_PUBLIC_DEMO_GUIDE.md`](./V5_PUBLIC_DEMO_GUIDE.md), [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md), [`docs/V5_IMPLEMENTATION_PLAN.md`](./V5_IMPLEMENTATION_PLAN.md), [`docs/V5_TEST_REPORT.md`](./V5_TEST_REPORT.md), and [`docs/V5_RELEASE_CHECKLIST.md`](./V5_RELEASE_CHECKLIST.md).
