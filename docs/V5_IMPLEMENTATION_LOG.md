@@ -234,3 +234,96 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - `npm --prefix src/scamgraph-web run build` → Exit `0` (`tsc -b && vite build`).
   - Playwright E2E (`npm --prefix src/scamgraph-web run test:e2e` against built SPA + API `127.0.0.1:5095`) → Exit `0`, **`3/3` passed (`scamgraph-v4.spec.ts` 1 + `scamgraph-v5.spec.ts` 2 desktop/mobile `390x844`)**; screenshots saved at `docs/screenshots/v5-protect-{suspicious-desktop,mobile}.png`.
   - Live Docker Stack (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier): `/api/v1/health/live` = `200`, `/api/v1/health/ready` = `200`, `POST /api/v1/demo/workspaces` (`201`) & `GET /api/v1/session` (`200`) report `aiMode="live"` & `features.protectEnabled=true` (`M3-M5=false`); 2-call live Gemini `/protect` Playwright check (`suspicious` + `no_clear_indicators` hard negative, `leakedFields=[]`) → **`PASS_LIVE`** (`docs/screenshots/v5-protect-live-gemini.png`).
+
+---
+
+## Milestone M2.1 — ScamGraph Protect Consumer UX Redesign (`2026-11-28`)
+- **Status:** `PASS` / `PASS_LIVE` — UX Acceptance **`PENDING_OWNER_REVIEW`** (awaiting Owner review of `docs/screenshots/v5-ux/*`; `G1` remains `BLOCKED` pending public HTTPS staging & External E2E; M3–M5 not started; zero backend C#, DB migration, AI prompt, or retrieval threshold edits).
+- **Specification Created:** `docs/V5_UX_REDESIGN_SPEC.md` (repo/screenshot/state audit, dual-experience split, `#6D28D9` fintech palette tokens, 3-state journey, plain Vietnamese mappings, progressive disclosure, and 14-item acceptance checklist).
+- **Frontend Architecture & State Redesign (`src/scamgraph-web/src/`):**
+  - Separated consumer layout (`features/protect/{ProtectLayout,ProtectHeader,ProtectDemoMenu,ProtectHistoryDrawer,ProtectFooter,ProtectShieldIllustration,protectTheme}`) from operational V4 shell (`AppLayout` + `operateTheme`), preserving `/report`, `/investigation`, `/patterns`, RBAC, feature flags, CSRF, and `"Không gian chuyên viên (Demo)"` role switching (`App.tsx`).
+  - Redesigned 3-state consumer journey (`Input` → `Analyzing` with indeterminate progress & safety reminder → `Result` replacing input form, scrolling & focusing heading ref, prioritizing *"Bạn nên làm gì ngay?"*).
+  - Eliminated raw internal jargon on default consumer view (`refund_lure`, `advance_fee`, `account`, `domain`, `sender_real_identity`, `Pattern Card`, `Hard Negative`), tucked `PAT-xxx · vN` provenance + redacted highlights + exclusions + unknowns into `ProtectDetailsAccordion`, and added explicit revoked-card warning (`cardCurrentStatus === 'revoked'`).
+  - Fixed all 5 state issues in `ProtectPage.tsx`: editing text / selecting another sample / `"Chỉnh sửa tin nhắn này"` / `"Kiểm tra nội dung khác"` invalidates stale results immediately; `sessionVersion` clears `text`, `result`, `history`, `consentChecked`, and aborts in-flight requests via `AbortController` + monotonic `requestSeqRef`; partial-progress `503` failure renders unified `"Chưa thể kiểm tra"` outcome preserving `reportId` for retry.
+- **Visual QA Inspection & Polish:**
+  - Inspected browser screenshots in `docs/screenshots/v5-ux/`; caught and fixed mobile (`320–390px`) header brand-to-history button overlap (`ProtectHeader.tsx`), removed duplicate secondary edit button inside `failed` card (`RiskResult.tsx`), and re-verified 6 viewports (`320×568`..`1440×900`) with bounding-box non-overlap checks.
+- **Verification Results (Post-Final Edit, Mock vs Live Separated):**
+  - `npm --prefix src/scamgraph-web run test` → Exit `0`, **`9/9` passed** (`StatusBadges.test.tsx` 3 + `ProtectPage.test.tsx` 6).
+  - `npm --prefix src/scamgraph-web run build` → Exit `0` (`tsc -b && vite build`).
+  - Playwright E2E (`npm --prefix src/scamgraph-web run test:e2e`, built SPA on `127.0.0.1:5095`, `AI__Mode=mock`) → Exit `0`, **`3/3` passed (`10.0s`)**: `scamgraph-v4.spec.ts` (`4.8s`) + `scamgraph-v5.spec.ts` (`7.7s` full consumer/analyst/history/503/reset + `1.3s` responsive sweep across `320×568`, `360×800`, `390×844`, `768×1024`, `1024×768`, `1440×900`).
+  - Live Docker Stack (`127.0.0.1:8088`, PG `17.12` + `gemini-3.5-flash-lite` + `gemini-embedding-001`): rebuilt cleanly with updated UX; 2-call live Gemini `/protect` check (`suspicious` + `no_clear_indicators` disclaimer, `leakedFields=[]`) → **`PASS_LIVE`** (`docs/screenshots/v5-ux/11-live-gemini-suspicious-{viewport,full}.png`).
+  - Video note: `recordVideo` skipped gracefully because `ffmpeg` binary is not bundled in local `ms-playwright` cache; all required viewport and full-page screenshots captured and visually verified.
+
+---
+
+## Milestone M2.1.1 — Final Protect Correctness Fixes (`b9d4554`, `2026-11-28`)
+- **Status:** `PASS`
+- **Changes:**
+  - Separated historical card provenance badge (`active` / `superseded` / `revoked`) in `protectUtils.ts`, `KnowledgeMatch.tsx`, `ProtectDetailsAccordion.tsx`.
+  - Fixed failed-result privacy (`hasVerifiedRedactedSource`), draft vs history state isolation (`draftPendingReportId`), and separated neutral entity context (`"Thông tin được đề cập"`) in `EvidenceHighlights.tsx`.
+  - Verified `10/10` Vitest + `tsc -b && vite build` + `3/3` Playwright E2E; committed at `b9d4554`.
+
+---
+
+## Milestone M3 — Emerging Scam Discovery (`2026-11-28`)
+- **Status:** **`PASS` / `PASS_LIVE`** (`G3 = PASS`; `G1` remains `BLOCKED` pending public HTTPS staging & External E2E)
+- **Backend & Database:**
+  - Added `DiscoveryOptions` + validator (`ScamGraphOptions.cs`), enabled `Features:DiscoveryEnabled=true` (`appsettings.json`, `docker-compose.yml`, `.env.example`), added DTOs (`DiscoveryContracts.cs`), entities/constraints (`Entities.cs`, `ScamGraphDbContext.cs`), and additive EF Core migration `20261128130642_AddDiscoveryCandidates` (`discovery_candidates`, `discovery_candidate_reports`).
+  - Implemented deterministic complete-link clustering (`ReportClusteringService.cs`, `complete-link-v1`, 0 LLM calls during scan, `no_active_cards` vs `below_threshold` vs `409 DISCOVERY_COVERAGE_UNAVAILABLE`), scan rate-limit & concurrency single-flight (`QuotaAndConcurrencyGuard`), atomic single-transaction draft creation/linking (`PrepareDraftInternalAsync` + `PersistPreparedDraftInTransactionAsync` in `PatternLifecycleService.cs` & `DiscoveryReviewService.cs` with `FOR UPDATE` lock order `workspaces -> discovery_candidates -> patterns`), reset generation isolation (`WorkspaceDemoService.cs`), and 5 Analyst-only CSRF-protected endpoints (`/api/v1/discovery/*` in `Program.cs`).
+- **Frontend `/discovery`:**
+  - Updated `api/types.ts`, `api/client.ts`, `AppLayout.tsx` (Analyst-only nav gated by `discoveryEnabled`), `App.tsx` (`DiscoveryRouteGuard`), and created `pages/DiscoveryPage.tsx` + `features/discovery/{ScanControls,CandidateList,CandidateDetail,ReviewActions}.tsx` (decimal `0.xx` metrics with zero `%`, representative & grounded evidence quotes, control-member warning when `riskLevel !== 'suspicious'` or `exclusionChecks` matched, stale banner, `"Rà soát và tạo bản nháp"` → `/patterns?selected=...`).
+- **Verification Results:**
+  - `dotnet build ScamGraph.sln` → `0 Warning(s), 0 Error(s)`.
+  - `REQUIRE_POSTGRES_TESTS=true` + `TEST_POSTGRES_CONNECTION`: **`25/25` unit (`DiscoveryClusteringTests.cs`) + `16/16` integration (`DiscoveryIntegrationTests.cs` + `PostgresRealDbTests.cs` + `T22`, `0` failed, `0` skipped)**.
+  - `npm --prefix src/scamgraph-web run test && build`: **`14/14` Vitest passed** (`DiscoveryPage.test.tsx` + `ProtectPage` + `StatusBadges`), `tsc -b && vite build` `0` errors.
+  - Playwright E2E (`scamgraph-v4.spec.ts` + `scamgraph-v5.spec.ts` M2.1 + M3 Discovery): **`4/4` passed** (`10.0s`).
+  - Live Docker (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier `$0.00`): scanned 5 reports (3 task-scam + 1 police impersonation + 1 benign bank alert) → `1` cohesive cluster (`cohesion=0.8033`, `meanSimilarity=0.8102`, `coverageStatus=no_active_cards`) → generated & approved `PAT-001` → `/protect` matched unseen variant (`"Thủ đoạn tương tự"`). Screenshots in `docs/screenshots/v5-discovery/` & report [`docs/V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md).
+
+---
+
+## Milestone M3.1 — Targeted Concurrency Hardening (`6830ad9`, `2026-11-28`)
+- **Status:** `PASS`
+- **Changes:**
+  - Added canonical PostgreSQL `FOR UPDATE` workspace lock ordering (`workspaces -> discovery_candidates -> pattern_cards -> reports`) in `WorkspaceLockHelper.cs`, applied across `PatternLifecycleService.cs`, `DiscoveryReviewService.cs`, `ReportAnalysisWorkflowService.cs`, and `EmergingPatternService.cs`.
+  - Guarded AI draft preparation against concurrent workspace reset (`CurrentGeneration` re-check after lock acquisition), revalidated member latest vector snapshot (`AnalysisId`/model/dimension/descriptor) before writing `discovery_candidates`, and made `create-draft` replay return the live `PatternCards.Status` (`draft_only` / `active` / `revoked`).
+  - Added PG race test `M3_1_Postgres_SharedLocks_ResetDuringDraft_MemberReanalysis_ReplayStatus_And_ActiveKbCoverage` and reproducible runner `scripts/reproduce-m3-discovery-demo.mjs`.
+- **Verification:** `dotnet build ScamGraph.sln -m:1 -nr:false` (`0` warnings/errors) + `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln` (**`25/25` unit + `17/17` integration, `0` skipped**).
+
+---
+
+## Milestone M4 — Fraud Intelligence Workspace & Analyst Layout Redesign (`2026-11-28`)
+- **Status:** **`PASS` / `PASS_LIVE`** (`G4 = PASS`; `G1` remains `BLOCKED` pending public HTTPS staging & External E2E)
+- **Backend & Configuration:**
+  - Enabled `Features:DashboardEnabled=true` in `ScamGraphOptions.cs`, `appsettings.json`, `docker-compose.yml`, and `.env.example`.
+  - Created `Contracts/DashboardContracts.cs`, `Features/Dashboard/DashboardQueryService.cs`, and mapped `GET /api/v1/dashboard/overview?days=7` in `Program.cs` (Analyst only, `days` validated `1..30`, PostgreSQL `IsolationLevel.RepeatableRead` read-only snapshot, report-level `Period` counts, `unknownAssessmentReports`, workspace-wide `Knowledge` & `Queues`, batched live `discoveryStaleExcluded`, zero-filled UTC `Trend` with `isPartialDay`, deterministic `Briefing` links, `0` AI calls & `0` quota increments, zero raw text columns queried).
+- **Frontend & Discovery UX Polish:**
+  - Unified `#6D28D9` theme in `theme.ts`, redesigned `AppLayout.tsx` with `248px` persistent desktop Sidebar + responsive `390×844` mobile Drawer + compact top bar + Demo & AI popover + Reset dialog, without altering `ProtectLayout.tsx`.
+  - Added `/workspace` route & `WorkspaceRouteGuard` in `App.tsx`, `pages/DashboardPage.tsx`, `features/dashboard/{MetricsOverview,IntelligenceBriefing,ReportTrendChart,AnalystTaskQueue}.tsx` (inline dual-series SVG chart + accessible data table toggle + `AbortController`), deep-link query filters across `DiscoveryPage.tsx`, `InvestigationPage.tsx`, `PatternsPage.tsx`, and Discovery domain labels / collapsible metadata (`discoveryUtils.ts`, `CandidateList.tsx`, `CandidateDetail.tsx`, `ReviewActions.tsx`).
+- **M1.5 Staging Readiness Scripts & Proposal:**
+  - Created `scripts/staging-live-smoke.mjs` & `scripts/reproduce-m4-workspace-demo.mjs` and updated [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md) with Render Free + Neon PG 17 vs Fly.io `sin --ha=false` comparison and physical Gemini call accounting.
+- **Verification Results (Post-Final Edit):**
+  - `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln -m:1 --no-restore`: **`25/25` unit + `19/19` integration (`0` failed, `0` skipped — 6/6 real PostgreSQL 17 suites)**.
+  - `npm --prefix src/scamgraph-web run test && build`: **`17/17` Vitest passed** (`DashboardPage.test.tsx` + `DiscoveryPage` + `ProtectPage` + `StatusBadges`), `tsc -b && vite build` `0` errors.
+  - Playwright E2E (`127.0.0.1:5095`, `ASPNETCORE_ENVIRONMENT=Testing`, `AI__Mode=mock`): **`5/5` passed (`12.4s`)**.
+  - Live Docker (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier `\$0.00`) via `scripts/reproduce-m4-workspace-demo.mjs`: captured all 7 verified screenshots in `docs/screenshots/v5-workspace/` (`totalReports=7`, `analyzedReports=6`, `suspiciousReports=5`, `noClearIndicatorsReports=1`, `pendingReports=1`, `activeCards=1`, `draftVersions=1`, `evidenceCandidates=1`, `discoveryStaleExcluded=1`), full report at [`docs/V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md).
+
+---
+
+## Milestone M1.5 (Prep Complete: `M1.5A–M1.5D` & `M1.5F`, `2026-11-29`) — Render + Neon Staging Hardening
+- **Status:** `IN_PROGRESS` (`G1` remains **`BLOCKED`** pending Owner account deployment `M1.5E` + External Live E2E `M1.5G`)
+- **Quota & Attempt Protection (`M1.5B`):**
+  - Added `Ai:MaxRetriesPerCall` (default `1`), `Ai:MinRequestSpacingMs`, and `Demo:GlobalDailyProviderAttemptLimit` (`ScamGraphOptions.cs`, `QuotaAndConcurrencyGuard`, `OpenAiProviderClient.cs`), tracking `ChatCalls`, `ChatRetries`, `EmbeddingCalls`, and `EmbeddingRetries` separately and enforcing HTTP `429 GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED` before provider calls without mock fallback.
+  - Corrected staging math in [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md): `1` analysis = `3` normal HTTP calls (`2 Chat + 1 Embed`), worst-case **`6` HTTP attempts (`4 Chat + 2 Embed`)** under `MaxRetriesPerCall=1`; `render.yaml` locks cautious `GlobalDailyRequestLimit=30` + `GlobalDailyProviderAttemptLimit=180` + `MaxConcurrentInferences=1`.
+- **Production Security, Reverse Proxy & TTL Cleanup (`M1.5C`–`M1.5D`):**
+  - Added `Security:ProxyTrustMode` (`LoopbackOnly` | `Render`), `RawPeerIpCaptureMiddleware`, and `ClientIpResolver` (`SecurityContextAndMiddleware.cs`, `Program.cs`, `WorkspaceDemoService.cs`) enforcing RFC1918/loopback proxy trust boundary (`CF-Connecting-IP`/`True-Client-IP`/`X-Forwarded-Proto`), normalizing `::ffff:10.x.x.x`, and ignoring spoofed headers from untrusted public peers.
+  - Added `WorkspaceRetentionCleaner` + `ExpiredWorkspaceCleanupHostedService` (`WorkspaceRetentionCleaner.cs`) for bounded batched cleanup of expired workspaces (`FOR UPDATE SKIP LOCKED`, skips `InFlight` analyses, leaves `GlobalQuotaCounters` untouched).
+  - Tightened `Production` Postgres default-password rejection & `/api/v1/health/ready` checks (`pg_extension vector`, pending migrations, rejecting `SqliteFallback`), created Render Free blueprint [`render.yaml`](../render.yaml), initial [`docs/V5_PUBLIC_DEMO_GUIDE.md`](./V5_PUBLIC_DEMO_GUIDE.md), sanitized [`m3-live-docker-results.sanitized.json`](./evidence/m3-live-docker-results.sanitized.json) and [`m4-live-docker-results.sanitized.json`](./evidence/m4-live-docker-results.sanitized.json).
+- **Smoke & External Acceptance Tooling (`M1.5F`–`M1.5G`):**
+  - Rewrote [`scripts/staging-live-smoke.mjs`](../scripts/staging-live-smoke.mjs) (`STAGING_URL`/`E2E_BASE_URL`, opt-in `RUN_LIVE_ANALYZE=true`, `0` AI calls default, JS secret scan, `SameSite=Lax` + `HttpOnly`/`Secure` cookies, CSRF `403`, Analyst RBAC `403`, cross-workspace `404`, `/dashboard/overview` & `/discovery/*` schema, sanitized JSON output).
+  - Created [`scripts/external-live-acceptance.mjs`](../scripts/external-live-acceptance.mjs) for M1.5G public HTTPS verification.
+- **Verification Results:**
+  - `dotnet build ScamGraph.sln -m:1 -nr:false --no-restore`: `0 Warning(s), 0 Error(s)`.
+  - `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln -m:1 --no-build`: **`25/25` unit + `23/23` integration (`0` failed, `0` skipped — 7/7 real PostgreSQL suites including `StagingReadinessIntegrationTests`)**.
+  - `npm --prefix src/scamgraph-web run test && build`: **`17/17` Vitest**, `tsc -b && vite build` `0` errors.
+  - Playwright E2E (`127.0.0.1:5095`, `ASPNETCORE_ENVIRONMENT=Testing`): **`5/5` passed (`13.3s`)**.
+  - Production Docker container under `--memory=512m` (`DOTNET_GCHeapHardLimitPercent=75`): ready in `3507 ms`, **`65.17 MiB / 512 MiB` (`12.73%`)**, local `staging-live-smoke.mjs` (`0` AI calls) → `PASS_STAGING_SMOKE`.

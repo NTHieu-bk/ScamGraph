@@ -1,6 +1,11 @@
 import type {
   AnalystReportDetail,
   ApiProblem,
+  CreateDraftFromCandidateResponse,
+  DashboardOverviewResponse,
+  DiscoveryCandidateDetail,
+  DiscoveryCandidateListItem,
+  DiscoveryScanResponse,
   EvidenceCandidate,
   PagedResponse,
   PatternCardDetail,
@@ -264,6 +269,59 @@ export const apiClient = {
     return request<PatternCardDetail>(`/patterns/${patternId}/revoke`, {
       method: 'POST',
       body: JSON.stringify({ activeVersionId, reason }),
+    });
+  },
+
+  async scanDiscovery(lookbackDays?: number): Promise<DiscoveryScanResponse> {
+    return request<DiscoveryScanResponse>('/discovery/scan', {
+      method: 'POST',
+      body: JSON.stringify(lookbackDays ? { lookbackDays } : {}),
+    });
+  },
+
+  async listDiscoveryCandidates(
+    status?: string,
+    page = 1,
+    pageSize = 20
+  ): Promise<PagedResponse<DiscoveryCandidateListItem>> {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (status) params.set('status', status);
+    return request<PagedResponse<DiscoveryCandidateListItem>>(`/discovery/candidates?${params.toString()}`);
+  },
+
+  async getDiscoveryCandidateDetail(candidateId: string): Promise<DiscoveryCandidateDetail> {
+    return request<DiscoveryCandidateDetail>(`/discovery/candidates/${candidateId}`);
+  },
+
+  async dismissDiscoveryCandidate(
+    candidateId: string,
+    revisionToken: string,
+    reason: string
+  ): Promise<DiscoveryCandidateDetail> {
+    return request<DiscoveryCandidateDetail>(`/discovery/candidates/${candidateId}/dismiss`, {
+      method: 'POST',
+      body: JSON.stringify({ revisionToken, reason }),
+    });
+  },
+
+  async createDraftFromDiscoveryCandidate(
+    candidateId: string,
+    revisionToken: string,
+    reviewConfirmed: boolean,
+    reason: string
+  ): Promise<CreateDraftFromCandidateResponse> {
+    return request<CreateDraftFromCandidateResponse>(`/discovery/candidates/${candidateId}/create-draft`, {
+      method: 'POST',
+      body: JSON.stringify({ revisionToken, reviewConfirmed, reason }),
+    });
+  },
+
+  async getDashboardOverview(
+    days = 7,
+    signal?: AbortSignal
+  ): Promise<DashboardOverviewResponse> {
+    return request<DashboardOverviewResponse>(`/dashboard/overview?days=${days}`, {
+      signal,
     });
   },
 };

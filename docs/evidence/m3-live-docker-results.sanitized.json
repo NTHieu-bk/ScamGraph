@@ -1,0 +1,61 @@
+{
+  "sanitized": true,
+  "milestone": "M3",
+  "baseUrl": "http://127.0.0.1:8088",
+  "session": {
+    "sessionId": "<REDACTED_SESSION_METADATA>",
+    "workspaceId": "0bdb90c0-e3d2-41d5-b07c-20f3c31ab45f",
+    "workspaceDisplayId": "WS-5A7493",
+    "workspaceGeneration": 1,
+    "role": "reporter",
+    "canSwitchToAnalyst": true,
+    "aiMode": "live",
+    "csrfToken": "<REDACTED_CSRF_TOKEN>",
+    "features": {
+      "protectEnabled": true,
+      "discoveryEnabled": true,
+      "dashboardEnabled": false,
+      "imageInputEnabled": false
+    }
+  },
+  "submittedReports": [
+    { "index": 1, "status": "analyzed_or_completed" },
+    { "index": 2, "status": "analyzed_or_completed" },
+    { "index": 3, "status": "analyzed_or_completed" },
+    { "index": 4, "status": "analyzed_or_completed" },
+    { "index": 5, "status": "analyzed_or_completed" }
+  ],
+  "scanResponse": {
+    "scannedAt": "2026-11-28T13:24:13.9947272+00:00",
+    "lookbackDays": 7,
+    "eligibleReportCount": 5,
+    "scannedReportCount": 5,
+    "duplicateReportCount": 0,
+    "skippedInvalidVectorCount": 0,
+    "truncated": false,
+    "activeCardCount": 0,
+    "compatibleCardCount": 0,
+    "cohesiveClusterCount": 1,
+    "newCandidateCount": 1,
+    "existingCandidateCount": 0,
+    "coverageStatus": "no_active_cards",
+    "algorithmVersion": "complete-link-v1",
+    "candidateIds": ["dd5c36dc-3bd4-45dc-a30c-859a7c8439c1"]
+  },
+  "candidateSummary": {
+    "id": "dd5c36dc-3bd4-45dc-a30c-859a7c8439c1",
+    "status": "pending_review",
+    "memberCount": 3,
+    "cohesion": 0.8033468014900884,
+    "meanSimilarity": 0.8101683690389135,
+    "coverageStatus": "no_active_cards",
+    "algorithmVersion": "complete-link-v1",
+    "embeddingModel": "gemini-embedding-001",
+    "dimension": 1536,
+    "descriptorVersion": "desc-v1",
+    "revisionToken": "<REDACTED_REVISION_TOKEN>"
+  },
+  "createdPatternId": "8dccd871-0a2d-4d00-a544-1d24920de982",
+  "variantMatchedTitle": "Lừa đảo tuyển cộng tác viên làm nhiệm vụ nhận hoa hồng",
+  "errors": []
+}

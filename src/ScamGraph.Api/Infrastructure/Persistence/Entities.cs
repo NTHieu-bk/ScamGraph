@@ -103,6 +103,21 @@ public static class DomainStates
         public const string Superseded = "superseded";
         public const string Revoked = "revoked";
     }
+
+    public static class DiscoveryCandidateStatus
+    {
+        public const string PendingReview = "pending_review";
+        public const string Dismissed = "dismissed";
+        public const string DraftCreated = "draft_created";
+        public const string Stale = "stale";
+    }
+
+    public static class DiscoveryCoverageStatus
+    {
+        public const string BelowThreshold = "below_threshold";
+        public const string NoActiveCards = "no_active_cards";
+        public const string Available = "available";
+    }
 }
 
 public sealed class WorkspaceEntity
@@ -303,4 +318,48 @@ public sealed class GlobalQuotaCounterEntity
     public string QuotaDay { get; set; } = string.Empty; // UTC yyyy-MM-dd
     public int RequestsUsed { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class DiscoveryCandidateEntity
+{
+    public Guid Id { get; set; }
+    public Guid WorkspaceId { get; set; }
+    public int WorkspaceGeneration { get; set; }
+    public string Fingerprint { get; set; } = string.Empty;
+    public string Status { get; set; } = DomainStates.DiscoveryCandidateStatus.PendingReview;
+    public string RevisionToken { get; set; } = string.Empty;
+    public string Summary { get; set; } = string.Empty;
+    public double Cohesion { get; set; }
+    public double MeanSimilarity { get; set; }
+    public double? BestPatternSimilarity { get; set; }
+    public double? NoveltyScore { get; set; }
+    public string CoverageStatus { get; set; } = DomainStates.DiscoveryCoverageStatus.BelowThreshold;
+    public Guid RepresentativeReportId { get; set; }
+    public Guid? BestPatternId { get; set; }
+    public Guid? BestPatternVersionId { get; set; }
+    public string Model { get; set; } = string.Empty;
+    public string DescriptorVersion { get; set; } = string.Empty;
+    public string AlgorithmVersion { get; set; } = string.Empty;
+    public int Dimension { get; set; }
+    public string ConfigSnapshotJson { get; set; } = "{}";
+    public string ActiveVersionsSnapshotJson { get; set; } = "[]";
+    public int LookbackDays { get; set; }
+    public DateTimeOffset AsOf { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? ReviewReason { get; set; }
+    public Guid? ReviewedBySessionId { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public Guid? DraftPatternId { get; set; }
+    public Guid? DraftVersionId { get; set; }
+}
+
+public sealed class DiscoveryCandidateReportEntity
+{
+    public Guid WorkspaceId { get; set; }
+    public Guid CandidateId { get; set; }
+    public Guid ReportId { get; set; }
+    public Guid AnalysisId { get; set; }
+    public double SimilarityToMedoid { get; set; }
+    public bool IsRepresentative { get; set; }
 }

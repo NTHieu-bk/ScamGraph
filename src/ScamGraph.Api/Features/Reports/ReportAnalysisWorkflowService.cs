@@ -305,21 +305,16 @@ public sealed class ReportAnalysisWorkflowService(
 
             swTotal.Stop();
 
-            // Step 4: Verify workspace generation, in-flight ownership, & active card validity, then commit atomically
+            // Step 4: Lock active workspace first, verify generation, active card validity & attempt ownership, then commit atomically
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            var currentWs = await db.Workspaces.AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
-            if (currentWs is null ||
-                currentWs.Status != DomainStates.Workspace.Active ||
-                currentWs.Generation != initialGeneration)
-            {
-                throw new ApiProblemException(
-                    StatusCodes.Status409Conflict,
-                    "WORKSPACE_GENERATION_CHANGED",
-                    "Workspace đã được đặt lại trong khi đang phân tích",
-                    "Kết quả từ thế hệ workspace cũ đã bị hủy để đảm bảo cách ly dữ liệu.");
-            }
+            await WorkspaceLockHelper.LockActiveWorkspaceAsync(
+                db,
+                workspaceId,
+                initialGeneration,
+                ct,
+                "Workspace đã được đặt lại trong khi đang phân tích",
+                "Kết quả từ thế hệ workspace cũ đã bị hủy để đảm bảo cách ly dữ liệu.");
 
             if (retrievedContexts.Count > 0 && !await AreAllRetrievedVersionsStillActiveAsync(workspaceId, retrievedContexts, ct))
             {

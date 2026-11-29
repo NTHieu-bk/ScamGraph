@@ -31,7 +31,7 @@ public sealed class WorkspaceDemoService(
 
     public async Task<SessionInfoResponse> CreateWorkspaceAsync(HttpContext http, CancellationToken ct)
     {
-        var ipKey = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var ipKey = ClientIpResolver.ResolveClientIpKey(http, _secOpts);
         quotaGuard.CheckAndRecordWorkspaceCreation(ipKey);
 
         var now = DateTimeOffset.UtcNow;
@@ -214,8 +214,14 @@ public sealed class WorkspaceDemoService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var oldWorkspace = await db.Workspaces.FirstOrDefaultAsync(w => w.Id == oldWorkspaceId, ct)
-            ?? throw new ApiProblemException(404, "WORKSPACE_NOT_FOUND", "Không tìm thấy workspace", "Workspace không tồn tại.");
+        var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+        var oldWorkspace = isPg
+            ? await db.Workspaces
+                .FromSqlInterpolated($"SELECT * FROM workspaces WHERE \"Id\" = {oldWorkspaceId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct)
+            : await db.Workspaces.FirstOrDefaultAsync(w => w.Id == oldWorkspaceId, ct);
+        if (oldWorkspace is null)
+            throw new ApiProblemException(404, "WORKSPACE_NOT_FOUND", "Không tìm thấy workspace", "Workspace không tồn tại.");
 
         oldWorkspace.Status = DomainStates.Workspace.Revoked;
 
@@ -227,7 +233,9 @@ public sealed class WorkspaceDemoService(
             s.RevokedAt = now;
         }
 
-        // Delete mutable demo entities in old workspace in strict child-to-parent SQL order (avoids cascade double-delete concurrency conflicts)
+        // Delete mutable demo entities in old workspace in strict child-to-parent SQL order (avoids cascade/restrict FK conflicts)
+        await db.DiscoveryCandidateReports.Where(x => x.WorkspaceId == oldWorkspaceId).ExecuteDeleteAsync(ct);
+        await db.DiscoveryCandidates.Where(x => x.WorkspaceId == oldWorkspaceId).ExecuteDeleteAsync(ct);
         await db.EvidenceLinks.Where(x => x.WorkspaceId == oldWorkspaceId).ExecuteDeleteAsync(ct);
         await db.AnalysisPatternRefs.Where(x => x.WorkspaceId == oldWorkspaceId).ExecuteDeleteAsync(ct);
         await db.PatternSources.Where(x => x.WorkspaceId == oldWorkspaceId).ExecuteDeleteAsync(ct);

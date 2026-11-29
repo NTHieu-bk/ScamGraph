@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ScamGraph.Api.Contracts;
+using ScamGraph.Api.Features.Dashboard;
+using ScamGraph.Api.Features.Discovery;
 using ScamGraph.Api.Features.Evidence;
 using ScamGraph.Api.Features.Patterns;
 using ScamGraph.Api.Features.Reports;
@@ -21,41 +23,59 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.Limits.MaxRequestBodySize = 65_536;
 });
 
-builder.Services.Configure<ForwardedHeadersOptions>(opts =>
-{
-    opts.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    opts.KnownIPNetworks.Clear();
-    opts.KnownProxies.Clear();
-    opts.KnownProxies.Add(IPAddress.Loopback);
-    opts.KnownProxies.Add(IPAddress.IPv6Loopback);
-});
-
-builder.Services.ConfigureHttpJsonOptions(opts =>
-{
-    opts.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-});
-
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.SectionName));
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.SectionName));
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
 builder.Services.Configure<FeatureFlagsOptions>(builder.Configuration.GetSection(FeatureFlagsOptions.SectionName));
+builder.Services.AddOptions<DiscoveryOptions>()
+    .Bind(builder.Configuration.GetSection(DiscoveryOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<DiscoveryOptions>, DiscoveryOptionsValidator>();
+
+builder.Services.AddOptions<ForwardedHeadersOptions>()
+    .Configure<IOptions<SecurityOptions>>((opts, secOpts) =>
+    {
+        opts.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        opts.ForwardLimit = 1;
+        opts.KnownIPNetworks.Clear();
+        opts.KnownProxies.Clear();
+        opts.KnownProxies.Add(IPAddress.Loopback);
+        opts.KnownProxies.Add(IPAddress.IPv6Loopback);
+
+        if (string.Equals(secOpts.Value.ProxyTrustMode, "Render", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var net in ClientIpResolver.RenderInternalProxyNetworks)
+            {
+                opts.KnownIPNetworks.Add(net);
+            }
+        }
+    });
 
 builder.Services.AddDbContext<ScamGraphDbContext>((sp, options) =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
+    var env = sp.GetRequiredService<IHostEnvironment>();
     var dbProvider = cfg[$"{DatabaseOptions.SectionName}:Provider"] ?? "Postgres";
-    var connStr = cfg.GetConnectionString("DefaultConnection")
-                  ?? "Host=localhost;Port=5432;Database=scamgraph;Username=app;Password=scamgraph_local_dev_only";
+    var configuredConn = cfg.GetConnectionString("DefaultConnection");
 
     if (string.Equals(dbProvider, "SqliteFallback", StringComparison.OrdinalIgnoreCase))
     {
-        options.UseSqlite(connStr);
+        options.UseSqlite(configuredConn ?? "Data Source=scamgraph_fallback.db");
+        return;
     }
-    else
+
+    if (!env.IsDevelopment() && !env.IsEnvironment("Testing") &&
+        (string.IsNullOrWhiteSpace(configuredConn) ||
+         configuredConn.Contains("scamgraph_local_dev_only", StringComparison.Ordinal)))
     {
-        options.UseNpgsql(connStr, npgsql => npgsql.UseVector());
+        throw new InvalidOperationException("A valid non-default ConnectionStrings__DefaultConnection is required for Postgres outside Development/Testing environments.");
     }
+
+    var connStr = configuredConn
+                  ?? "Host=localhost;Port=5432;Database=scamgraph;Username=app;Password=scamgraph_local_dev_only";
+
+    options.UseNpgsql(connStr, npgsql => npgsql.UseVector());
 });
 
 builder.Services.AddSingleton<DeterministicMockAiServices>();
@@ -92,9 +112,15 @@ builder.Services.AddSingleton<QuotaAndConcurrencyGuard>();
 builder.Services.AddScoped<WorkspaceSessionContext>();
 builder.Services.AddScoped<VectorSearchService>();
 builder.Services.AddScoped<WorkspaceDemoService>();
+builder.Services.AddScoped<WorkspaceRetentionCleaner>();
+builder.Services.AddHostedService<ExpiredWorkspaceCleanupHostedService>();
 builder.Services.AddScoped<ReportAnalysisWorkflowService>();
 builder.Services.AddScoped<SimilarityAndEvidenceService>();
 builder.Services.AddScoped<PatternLifecycleService>();
+builder.Services.AddSingleton<ReportClusteringService>();
+builder.Services.AddScoped<EmergingPatternService>();
+builder.Services.AddScoped<DiscoveryReviewService>();
+builder.Services.AddScoped<DashboardQueryService>();
 
 var app = builder.Build();
 
@@ -119,6 +145,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseMiddleware<RawPeerIpCaptureMiddleware>();
 app.UseForwardedHeaders();
 app.UseMiddleware<ApiExceptionProblemMiddleware>();
 app.UseDefaultFiles();
@@ -139,6 +166,19 @@ v1.MapGet("/health/ready", async (
     CancellationToken ct) =>
 {
     var dbOk = await db.Database.CanConnectAsync(ct);
+    var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+    var sqliteForbidden = !isPg && !env.IsDevelopment() && !env.IsEnvironment("Testing");
+    var vectorReady = true;
+    var migrationsReady = true;
+
+    if (dbOk && isPg)
+    {
+        var extCount = await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM pg_extension WHERE extname = 'vector'").FirstOrDefaultAsync(ct);
+        vectorReady = extCount > 0;
+        var pending = await db.Database.GetPendingMigrationsAsync(ct);
+        migrationsReady = !pending.Any();
+    }
+
     var ai = aiOpts.Value;
     var demo = demoOpts.Value;
     var sec = secOpts.Value;
@@ -154,13 +194,15 @@ v1.MapGet("/health/ready", async (
     var hmacReady = env.IsEnvironment("Testing") || (!string.IsNullOrWhiteSpace(sec.EntityHmacSecret) && sec.EntityHmacSecret.Length >= 16);
     var budgetReady = demo.GlobalDailyRequestLimit > 0;
 
-    if (!dbOk || mockRejected || !aiReady || !hmacReady || !budgetReady)
+    if (!dbOk || sqliteForbidden || !vectorReady || !migrationsReady || mockRejected || !aiReady || !hmacReady || !budgetReady)
     {
         return Results.Json(
             new
             {
                 status = "unready",
                 databaseConnected = dbOk,
+                vectorExtensionReady = vectorReady,
+                migrationsApplied = migrationsReady,
                 aiConfigurationReady = aiReady && !mockRejected,
                 securitySecretReady = hmacReady,
                 budgetConfigReady = budgetReady
@@ -247,7 +289,32 @@ v1.MapPost("/patterns/{id:guid}/revisions", async (Guid id, CreatePatternRevisio
 v1.MapPost("/patterns/{id:guid}/revoke", async (Guid id, RevokePatternCardRequest req, PatternLifecycleService svc, CancellationToken ct) =>
     Results.Ok(await svc.RevokeCardAsync(id, req, ct)));
 
-// SPA fallback for React Router routes (/report, /investigation, /patterns)
+// Emerging Scam Discovery (M3, Analyst-only + Features:DiscoveryEnabled)
+v1.MapPost("/discovery/scan", async (DiscoveryScanRequest? req, EmergingPatternService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ScanWorkspaceAsync(req, ct)));
+
+v1.MapGet("/discovery/candidates", async (string? status, int? page, int? pageSize, DiscoveryReviewService svc, CancellationToken ct) =>
+    Results.Ok(await svc.ListCandidatesAsync(status, page ?? 1, pageSize ?? 20, ct)));
+
+v1.MapGet("/discovery/candidates/{id:guid}", async (Guid id, DiscoveryReviewService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetCandidateDetailAsync(id, ct)));
+
+v1.MapPost("/discovery/candidates/{id:guid}/dismiss", async (Guid id, DismissDiscoveryCandidateRequest req, DiscoveryReviewService svc, CancellationToken ct) =>
+    Results.Ok(await svc.DismissCandidateAsync(id, req, ct)));
+
+v1.MapPost("/discovery/candidates/{id:guid}/create-draft", async (Guid id, CreateDraftFromCandidateRequest req, DiscoveryReviewService svc, CancellationToken ct) =>
+{
+    var (res, createdNew) = await svc.CreateDraftFromCandidateAsync(id, req, ct);
+    return createdNew
+        ? Results.Created($"/api/v1/patterns/{res.PatternId}", res)
+        : Results.Ok(res);
+});
+
+// Fraud Intelligence Workspace Dashboard (M4, Analyst-only + Features:DashboardEnabled, 0 LLM calls)
+v1.MapGet("/dashboard/overview", async (int? days, DashboardQueryService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetOverviewAsync(days, ct)));
+
+// SPA fallback for React Router routes (/report, /investigation, /patterns, /discovery, /workspace)
 app.MapFallbackToFile("index.html");
 
 app.Run();

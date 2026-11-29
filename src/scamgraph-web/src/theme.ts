@@ -4,9 +4,9 @@ export const operateTheme = createTheme({
   palette: {
     mode: 'light',
     primary: {
-      main: '#1D4ED8',
-      dark: '#1E3A8A',
-      light: '#EFF6FF',
+      main: '#6D28D9',
+      dark: '#5B21B6',
+      light: '#F5F3FF',
       contrastText: '#FFFFFF',
     },
     secondary: {
@@ -26,17 +26,17 @@ export const operateTheme = createTheme({
       light: '#F0FDF4',
     },
     background: {
-      default: '#F8FAFC',
+      default: '#F8F9FC',
       paper: '#FFFFFF',
     },
     text: {
       primary: '#0F172A',
-      secondary: '#334155',
+      secondary: '#475569',
     },
-    divider: '#CBD5E1',
+    divider: '#E2E8F0',
   },
   shape: {
-    borderRadius: 8,
+    borderRadius: 10,
   },
   typography: {
     fontFamily: '"Be Vietnam Pro", system-ui, -apple-system, sans-serif',
@@ -57,7 +57,7 @@ export const operateTheme = createTheme({
         root: {
           minHeight: 38,
           paddingInline: 14,
-          borderRadius: 6,
+          borderRadius: 8,
           transition: 'background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease',
         },
       },
@@ -68,7 +68,7 @@ export const operateTheme = createTheme({
       },
       styleOverrides: {
         root: {
-          border: '1px solid #CBD5E1',
+          border: '1px solid #E2E8F0',
           boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
         },
       },

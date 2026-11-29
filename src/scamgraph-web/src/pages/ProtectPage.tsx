@@ -1,23 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Collapse,
-  Divider,
-  Paper,
-  Skeleton,
-  Stack,
-  Typography,
-} from '@mui/material';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
-import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
-import ShieldRoundedIcon from '@mui/icons-material/ShieldRounded';
+import { Alert, Box, Button, Skeleton, Stack } from '@mui/material';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
 import { apiClient } from '../api/client';
-import type { ReporterReportDetail, ReportListItem } from '../api/types';
-import { ReportStatusBadge, RiskLevelBadge } from '../components/StatusBadges';
+import type { ReporterReportDetail } from '../api/types';
 import { useSession } from '../context/SessionContext';
+import { useProtectShell } from '../features/protect/ProtectLayout';
 import {
   isAbortError,
   mapProtectError,
@@ -27,10 +15,14 @@ import {
   type SafeProtectResult,
 } from '../features/protect/protectUtils';
 import { ScamInput } from '../features/protect/ScamInput';
+import { ProtectAnalyzingView } from '../features/protect/ProtectAnalyzingView';
 import { RiskResult } from '../features/protect/RiskResult';
+import { SafetyActionList } from '../features/protect/SafetyActionList';
 import { EvidenceHighlights } from '../features/protect/EvidenceHighlights';
 import { KnowledgeMatch } from '../features/protect/KnowledgeMatch';
-import { SafetyActionList } from '../features/protect/SafetyActionList';
+import { ProtectDetailsAccordion } from '../features/protect/ProtectDetailsAccordion';
+
+type ProtectPhase = 'input' | 'analyzing' | 'result';
 
 function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -41,108 +33,262 @@ function generateIdempotencyKey(): string {
 
 export function ProtectPage() {
   const { session, sessionVersion, loading: sessionLoading, error: sessionError } = useSession();
+  const {
+    setActiveHistoryReportId,
+    refreshHistory,
+    registerSelectHistoryHandler,
+  } = useProtectShell();
 
+  const [phase, setPhase] = useState<ProtectPhase>('input');
+
+  // Strict separation: current draft composer state
   const [text, setText] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-
   const [idempotencyKey, setIdempotencyKey] = useState<string>(generateIdempotencyKey);
-  const [pendingReportId, setPendingReportId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [draftPendingReportId, setDraftPendingReportId] = useState<string | null>(null);
+  const [draftRedactedText, setDraftRedactedText] = useState<string | null>(null);
+  const [submittedDraftSnapshot, setSubmittedDraftSnapshot] = useState('');
+
+  // Strict separation: rendered result & error state
   const [requestError, setRequestError] = useState<MappedProtectError | null>(null);
   const [result, setResult] = useState<SafeProtectResult | null>(null);
-
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyItems, setHistoryItems] = useState<ReportListItem[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [isHistoricalResult, setIsHistoricalResult] = useState(false);
 
   const activeAbortRef = useRef<AbortController | null>(null);
-  const resultSectionRef = useRef<HTMLDivElement | null>(null);
+  const requestSeqRef = useRef(0);
+  const resultHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const shouldFocusResultRef = useRef(false);
 
   const abortActiveRequest = useCallback(() => {
+    requestSeqRef.current += 1;
     if (activeAbortRef.current) {
       activeAbortRef.current.abort();
       activeAbortRef.current = null;
     }
   }, []);
 
-  const loadHistory = useCallback(async (signal?: AbortSignal) => {
-    if (!session) return;
-    setLoadingHistory(true);
-    try {
-      const page = await apiClient.listReports(undefined, 1, 5, signal);
-      setHistoryItems(page.items);
-    } catch (err) {
-      if (!isAbortError(err)) {
-        setHistoryItems([]);
-      }
-    } finally {
-      setLoadingHistory(false);
-    }
-  }, [session]);
-
-  // Reset transient check state cleanly on workspace reset, expiry, or role change
+  // Full transient cleanup whenever workspace changes, resets, expires, or role switches
   useEffect(() => {
     abortActiveRequest();
-    setSubmitting(false);
-    setRequestError(null);
-    setValidationError(null);
-    setResult(null);
-    setPendingReportId(null);
+    setPhase('input');
+    setText('');
+    setSubmittedDraftSnapshot('');
     setConsentChecked(false);
+    setValidationError(null);
+    setRequestError(null);
+    setResult(null);
+    setIsHistoricalResult(false);
+    setDraftPendingReportId(null);
+    setDraftRedactedText(null);
+    setActiveHistoryReportId(null);
     setIdempotencyKey(generateIdempotencyKey());
-  }, [sessionVersion, abortActiveRequest]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    if (session) {
-      void loadHistory(controller.signal);
-    }
-    return () => {
-      controller.abort();
-    };
-  }, [session, sessionVersion, loadHistory]);
+  }, [sessionVersion, abortActiveRequest, setActiveHistoryReportId]);
 
   useEffect(() => {
     return () => abortActiveRequest();
   }, [abortActiveRequest]);
 
+  useEffect(() => {
+    if (phase === 'result' && result && shouldFocusResultRef.current) {
+      shouldFocusResultRef.current = false;
+      const node = resultHeadingRef.current;
+      if (node) {
+        if (typeof node.scrollIntoView === 'function') {
+          node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        node.focus({ preventScroll: true });
+      }
+    }
+  }, [phase, result]);
+
+  // History selection must never overwrite user's unsent draft text or draftPendingReportId.
+  const handleSelectHistoryItem = useCallback(
+    async (reportId: string) => {
+      if (!session) return;
+      abortActiveRequest();
+      const seq = requestSeqRef.current;
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+
+      setPhase('analyzing');
+      setRequestError(null);
+      setValidationError(null);
+
+      try {
+        const detail = await apiClient.getReportReporter(reportId, controller.signal);
+        if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+        const safe = toSafeProtectResult(detail);
+        setResult(safe);
+        setIsHistoricalResult(true);
+        setActiveHistoryReportId(reportId);
+        shouldFocusResultRef.current = true;
+        setPhase('result');
+      } catch (err) {
+        if (isAbortError(err) || seq !== requestSeqRef.current) return;
+        setRequestError(mapProtectError(err));
+        setPhase('input');
+      } finally {
+        if (activeAbortRef.current === controller) {
+          activeAbortRef.current = null;
+        }
+      }
+    },
+    [session, abortActiveRequest, setActiveHistoryReportId]
+  );
+
+  useEffect(() => {
+    registerSelectHistoryHandler((reportId) => {
+      void handleSelectHistoryItem(reportId);
+    });
+    return () => registerSelectHistoryHandler(null);
+  }, [registerSelectHistoryHandler, handleSelectHistoryItem]);
+
+  const invalidateDraftSubmission = useCallback(() => {
+    setResult(null);
+    setIsHistoricalResult(false);
+    setDraftPendingReportId(null);
+    setDraftRedactedText(null);
+    setActiveHistoryReportId(null);
+    setRequestError(null);
+    setValidationError(null);
+    setIdempotencyKey(generateIdempotencyKey());
+  }, [setActiveHistoryReportId]);
+
   const handleTextChange = (nextText: string) => {
     setText(nextText);
-    setValidationError(null);
-    if (pendingReportId) {
-      setPendingReportId(null);
-      setIdempotencyKey(generateIdempotencyKey());
+    if (result || draftPendingReportId || requestError || validationError || isHistoricalResult) {
+      invalidateDraftSubmission();
     }
   };
 
   const handleSelectScenario = (scenarioText: string) => {
     setText(scenarioText);
-    setValidationError(null);
-    setRequestError(null);
-    setPendingReportId(null);
-    setIdempotencyKey(generateIdempotencyKey());
+    invalidateDraftSubmission();
   };
 
   const handleClear = () => {
     abortActiveRequest();
     setText('');
+    setSubmittedDraftSnapshot('');
     setConsentChecked(false);
-    setValidationError(null);
+    setPhase('input');
+    invalidateDraftSubmission();
+  };
+
+  const handleEditCurrentInput = () => {
+    abortActiveRequest();
+    const restoreText = text || submittedDraftSnapshot;
+    setText(restoreText);
+    setPhase('input');
+    invalidateDraftSubmission();
+    requestAnimationFrame(() => {
+      document.getElementById('protect-message-input')?.focus();
+    });
+  };
+
+  const handleCheckAnother = () => {
+    handleClear();
+    requestAnimationFrame(() => {
+      document.getElementById('protect-message-input')?.focus();
+    });
+  };
+
+  const runAnalysisFlow = async (opts: {
+    targetReportId: string | null;
+    inputSnapshot: string;
+    initialRedactedText: string | null;
+    historical: boolean;
+  }) => {
+    abortActiveRequest();
+    const seq = requestSeqRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
+    setPhase('analyzing');
     setRequestError(null);
-    setResult(null);
-    setPendingReportId(null);
-    setIdempotencyKey(generateIdempotencyKey());
+    setValidationError(null);
+
+    let reportId = opts.targetReportId;
+    let verifiedRedacted = opts.initialRedactedText;
+
+    try {
+      if (!reportId) {
+        const created = await apiClient.submitReport(
+          opts.inputSnapshot,
+          idempotencyKey,
+          controller.signal
+        );
+        if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+        reportId = created.reportId;
+        verifiedRedacted = created.sourceTextRedacted;
+        setDraftPendingReportId(reportId);
+        setDraftRedactedText(created.sourceTextRedacted);
+      }
+
+      const analyzed = await apiClient.analyzeReport<ReporterReportDetail>(
+        reportId,
+        controller.signal
+      );
+      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+
+      const safe = toSafeProtectResult(analyzed);
+      setResult(safe);
+      setIsHistoricalResult(opts.historical);
+      setActiveHistoryReportId(safe.reportId);
+
+      if (!opts.historical) {
+        setSubmittedDraftSnapshot(opts.inputSnapshot);
+        setDraftPendingReportId(safe.status === 'failed' ? safe.reportId : null);
+        setDraftRedactedText(safe.sourceTextRedacted);
+        setIdempotencyKey(generateIdempotencyKey());
+      }
+
+      shouldFocusResultRef.current = true;
+      setPhase('result');
+      void refreshHistory();
+    } catch (err) {
+      if (isAbortError(err) || seq !== requestSeqRef.current) return;
+      const mapped = mapProtectError(err);
+      if (reportId) {
+        // Never leak raw inputSnapshot into sourceTextRedacted on error: use server-verified redacted text only.
+        setIsHistoricalResult(opts.historical);
+        if (!opts.historical) {
+          setSubmittedDraftSnapshot(opts.inputSnapshot);
+          setDraftPendingReportId(reportId);
+        }
+        setResult({
+          reportId,
+          status: 'failed',
+          sourceTextRedacted: verifiedRedacted ?? '',
+          hasVerifiedRedactedSource: verifiedRedacted !== null,
+          createdAt: new Date().toISOString(),
+          errorCode: mapped.code ?? 'ANALYSIS_INTERRUPTED',
+          errorMessage: mapped.message,
+          assessment: null,
+        });
+        setRequestError(mapped);
+        shouldFocusResultRef.current = true;
+        setPhase('result');
+        void refreshHistory();
+      } else {
+        setRequestError(mapped);
+        setPhase('input');
+      }
+    } finally {
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || !session) return;
+    if (phase === 'analyzing' || !session) return;
 
     const trimmed = text.trim();
     if (!trimmed) {
-      setValidationError('Vui lòng dán hoặc nhập nội dung tin nhắn cần kiểm tra trước khi gửi.');
+      setValidationError('Vui lòng dán nội dung tin nhắn cần kiểm tra trước khi gửi.');
       return;
     }
     if (text.length > MAX_PROTECT_TEXT_LENGTH) {
@@ -153,138 +299,75 @@ export function ProtectPage() {
     }
     if (!consentChecked) {
       setValidationError(
-        'Vui lòng tích xác nhận nội dung kiểm tra là dữ liệu tổng hợp/giả lập hoặc đã che thông tin nhạy cảm.'
+        'Vui lòng tích xác nhận chỉ sử dụng dữ liệu giả lập hoặc đã ẩn danh phù hợp.'
       );
       return;
     }
 
-    abortActiveRequest();
-    const controller = new AbortController();
-    activeAbortRef.current = controller;
-
-    setSubmitting(true);
-    setValidationError(null);
-    setRequestError(null);
-
-    let reportId = pendingReportId;
-    try {
-      if (!reportId) {
-        const created = await apiClient.submitReport(text, idempotencyKey, controller.signal);
-        reportId = created.reportId;
-        setPendingReportId(reportId);
-      }
-
-      const analyzed = await apiClient.analyzeReport<ReporterReportDetail>(reportId, controller.signal);
-      setResult(toSafeProtectResult(analyzed));
-      setPendingReportId(null);
-      setIdempotencyKey(generateIdempotencyKey());
-      void loadHistory(controller.signal);
-    } catch (err) {
-      if (isAbortError(err)) return;
-      setRequestError(mapProtectError(err));
-      if (reportId) {
-        void loadHistory(controller.signal);
-      }
-    } finally {
-      if (activeAbortRef.current === controller) {
-        activeAbortRef.current = null;
-      }
-      setSubmitting(false);
-    }
+    await runAnalysisFlow({
+      targetReportId: draftPendingReportId,
+      inputSnapshot: text,
+      initialRedactedText: draftRedactedText,
+      historical: false,
+    });
   };
 
   const handleRetryAnalyze = async () => {
-    if (submitting || !session) return;
-    const targetId = pendingReportId || result?.reportId;
+    if (phase === 'analyzing' || !session) return;
+    if (isHistoricalResult && result) {
+      await runAnalysisFlow({
+        targetReportId: result.reportId,
+        inputSnapshot: result.sourceTextRedacted,
+        initialRedactedText: result.hasVerifiedRedactedSource !== false ? result.sourceTextRedacted : null,
+        historical: true,
+      });
+      return;
+    }
+
+    const targetId = result?.reportId ?? draftPendingReportId;
     if (!targetId) return;
-
-    abortActiveRequest();
-    const controller = new AbortController();
-    activeAbortRef.current = controller;
-
-    setSubmitting(true);
-    setRequestError(null);
-    try {
-      const analyzed = await apiClient.analyzeReport<ReporterReportDetail>(targetId, controller.signal);
-      setResult(toSafeProtectResult(analyzed));
-      setPendingReportId(null);
-      void loadHistory(controller.signal);
-    } catch (err) {
-      if (isAbortError(err)) return;
-      setRequestError(mapProtectError(err));
-    } finally {
-      if (activeAbortRef.current === controller) {
-        activeAbortRef.current = null;
-      }
-      setSubmitting(false);
-    }
+    await runAnalysisFlow({
+      targetReportId: targetId,
+      inputSnapshot: submittedDraftSnapshot || text,
+      initialRedactedText: draftRedactedText,
+      historical: false,
+    });
   };
 
-  const handleSelectHistoryItem = async (reportId: string) => {
+  const handleCancelAnalyzing = () => {
     abortActiveRequest();
-    const controller = new AbortController();
-    activeAbortRef.current = controller;
-
-    setLoadingDetail(true);
-    setRequestError(null);
-    try {
-      const detail = await apiClient.getReportReporter(reportId, controller.signal);
-      setResult(toSafeProtectResult(detail));
-    } catch (err) {
-      if (!isAbortError(err)) {
-        setRequestError(mapProtectError(err));
-      }
-    } finally {
-      if (activeAbortRef.current === controller) {
-        activeAbortRef.current = null;
-      }
-      setLoadingDetail(false);
-    }
-  };
-
-  const handleCheckAnother = () => {
-    handleClear();
-    const input = document.getElementById('protect-message-input');
-    input?.focus();
+    setPhase('input');
   };
 
   if (sessionLoading && !session) {
     return (
-      <Box sx={{ maxWidth: 820, mx: 'auto' }}>
-        <Stack spacing={2}>
-          <Skeleton variant="rounded" height={72} />
-          <Skeleton variant="rounded" height={280} />
-        </Stack>
-      </Box>
+      <Stack spacing={2.5} sx={{ maxWidth: 760, mx: 'auto' }}>
+        <Skeleton variant="rounded" height={56} />
+        <Skeleton variant="rounded" height={280} />
+      </Stack>
     );
   }
 
   return (
-    <Box sx={{ maxWidth: 820, mx: 'auto' }}>
-      <Stack spacing={2.5}>
-        <Box>
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
-            <ShieldRoundedIcon color="primary" />
-            <Typography variant="h5" component="h1" sx={{ fontWeight: 800 }}>
-              Kiểm tra dấu hiệu lừa đảo trước khi chuyển tiền
-            </Typography>
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
-            Công cụ bảo vệ người dùng cá nhân của ScamGraph V5: dán tin nhắn hoặc yêu cầu chuyển khoản để rà soát hành vi đáng ngờ và đối chiếu Pattern Card đã kiểm duyệt.
-          </Typography>
-        </Box>
+    <Stack spacing={2.5}>
+      {sessionError && (
+        <Alert severity="error" role="alert">
+          {sessionError}
+        </Alert>
+      )}
 
-        {sessionError && (
-          <Alert severity="error" role="alert">
-            {sessionError}
-          </Alert>
-        )}
+      {phase === 'input' && requestError && (
+        <Alert severity="error" role="alert">
+          {requestError.message}
+        </Alert>
+      )}
 
+      {phase === 'input' && (
         <ScamInput
           text={text}
           consentChecked={consentChecked}
           validationError={validationError}
-          submitting={submitting}
+          submitting={false}
           disabled={!session}
           onTextChange={handleTextChange}
           onConsentChange={(checked) => {
@@ -295,117 +378,69 @@ export function ProtectPage() {
           onClear={handleClear}
           onSubmit={handleSubmit}
         />
+      )}
 
-        {requestError && (
-          <Alert
-            severity="error"
-            role="alert"
-            action={
-              requestError.retryable && pendingReportId ? (
-                <Button color="inherit" size="small" onClick={handleRetryAnalyze} disabled={submitting}>
-                  Thử phân tích lại
-                </Button>
-              ) : undefined
-            }
-          >
-            {requestError.message}
-          </Alert>
-        )}
+      {phase === 'analyzing' && <ProtectAnalyzingView onCancel={handleCancelAnalyzing} />}
 
-        {(submitting || loadingDetail) && (
-          <Paper
-            elevation={0}
-            sx={{ p: 2.5, borderRadius: 2.5, border: '1px solid', borderColor: 'divider' }}
-          >
-            <Stack spacing={1.5}>
-              <Skeleton variant="text" width="45%" height={32} />
-              <Skeleton variant="rounded" height={88} />
-              <Skeleton variant="rounded" height={64} />
-            </Stack>
-          </Paper>
-        )}
-
-        {result && !submitting && !loadingDetail && (
-          <Stack ref={resultSectionRef} spacing={2}>
-            <RiskResult
-              result={result}
-              retrying={submitting}
-              onRetryAnalyze={handleRetryAnalyze}
-            />
-            <EvidenceHighlights result={result} />
-            <KnowledgeMatch result={result} />
-            <SafetyActionList result={result} onCheckAnother={handleCheckAnother} />
-          </Stack>
-        )}
-
-        <Paper
-          elevation={0}
+      {phase === 'result' && result && (
+        <Box
           sx={{
-            p: 2,
-            borderRadius: 2.5,
-            border: '1px solid',
-            borderColor: 'divider',
-            bgcolor: '#FFFFFF',
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.35fr) minmax(0, 1fr)' },
+            gap: 2.5,
+            alignItems: 'start',
           }}
         >
-          <Button
-            type="button"
-            fullWidth
-            color="inherit"
-            onClick={() => setHistoryOpen((prev) => !prev)}
-            endIcon={historyOpen ? <ExpandLessRoundedIcon /> : <ExpandMoreRoundedIcon />}
-            startIcon={<HistoryRoundedIcon color="action" />}
-            sx={{ justifyContent: 'space-between', fontWeight: 700, minHeight: 44 }}
-          >
-            <span>Lịch sử kiểm tra gần đây trong workspace ({historyItems.length})</span>
-          </Button>
+          <Box sx={{ gridColumn: { md: '1' } }}>
+            <RiskResult
+              result={result}
+              headingRef={resultHeadingRef}
+              isHistorical={isHistoricalResult}
+              retrying={false}
+              onRetryAnalyze={handleRetryAnalyze}
+              onEditInput={!isHistoricalResult ? handleEditCurrentInput : undefined}
+            />
+          </Box>
 
-          <Collapse in={historyOpen}>
-            <Divider sx={{ my: 1.5 }} />
-            {loadingHistory ? (
-              <Skeleton variant="rounded" height={64} />
-            ) : historyItems.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                Chưa có lượt kiểm tra nào trong workspace hiện tại.
-              </Typography>
-            ) : (
-              <Stack spacing={1}>
-                {historyItems.map((item) => (
-                  <Box
-                    key={item.reportId}
-                    onClick={() => handleSelectHistoryItem(item.reportId)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
-                        void handleSelectHistoryItem(item.reportId);
-                      }
-                    }}
-                    sx={{
-                      p: 1.25,
-                      borderRadius: 1.5,
-                      border: '1px solid',
-                      borderColor: result?.reportId === item.reportId ? 'primary.main' : 'divider',
-                      cursor: 'pointer',
-                      bgcolor: result?.reportId === item.reportId ? '#F8FAFC' : '#FFFFFF',
-                      '&:hover': { bgcolor: '#F8FAFC' },
-                    }}
-                  >
-                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 0.5 }}>
-                      <ReportStatusBadge status={item.status} />
-                      <RiskLevelBadge level={item.latestRiskLevel} />
-                    </Stack>
-                    <Typography variant="body2" color="text.primary" noWrap>
-                      {item.previewText}
-                    </Typography>
-                  </Box>
-                ))}
-              </Stack>
-            )}
-          </Collapse>
-        </Paper>
-      </Stack>
-    </Box>
+          <Box sx={{ gridColumn: { md: '2' }, gridRow: { md: '1 / span 2' } }}>
+            <SafetyActionList result={result} />
+          </Box>
+
+          <Stack spacing={2.5} sx={{ gridColumn: { md: '1' } }}>
+            <EvidenceHighlights result={result} />
+            <KnowledgeMatch result={result} />
+            <ProtectDetailsAccordion result={result} />
+
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              sx={{ pt: 0.5 }}
+            >
+              <Button
+                type="button"
+                variant="contained"
+                size="large"
+                startIcon={<AddCircleOutlineRoundedIcon />}
+                onClick={handleCheckAnother}
+              >
+                Kiểm tra nội dung khác
+              </Button>
+              {!isHistoricalResult && (
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="large"
+                  startIcon={<EditOutlinedIcon />}
+                  onClick={handleEditCurrentInput}
+                  sx={{ borderColor: '#E5E7EB', color: 'text.primary', bgcolor: '#FFFFFF' }}
+                >
+                  Chỉnh sửa tin nhắn này
+                </Button>
+              )}
+            </Stack>
+          </Stack>
+        </Box>
+      )}
+    </Stack>
   );
 }
