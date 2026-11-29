@@ -15,7 +15,8 @@ namespace ScamGraph.Api.Infrastructure.Ai;
 public sealed class OpenAiProviderClient(
     HttpClient httpClient,
     IOptions<AiOptions> options,
-    ILogger<OpenAiProviderClient> logger)
+    ILogger<OpenAiProviderClient> logger,
+    QuotaAndConcurrencyGuard? quotaGuard = null)
     : IExtractionService, IEmbeddingService, IAssessmentService, IPatternDraftService
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -575,10 +576,18 @@ public sealed class OpenAiProviderClient(
         var baseUrl = _opts.BaseUrl.TrimEnd('/');
         var url = $"{baseUrl}/{relativePath.TrimStart('/')}";
         var serialized = payload.ToJsonString();
+        var isEmbedding = relativePath.Contains("embeddings", StringComparison.OrdinalIgnoreCase);
+        var maxAttempts = 1 + Math.Clamp(_opts.MaxRetriesPerCall, 0, 2);
 
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
+            quotaGuard?.RecordAndCheckProviderAttempt(isEmbedding, isRetry: attempt > 0);
+            if (quotaGuard is not null && _opts.MinRequestSpacingMs > 0)
+            {
+                await quotaGuard.EnforceProviderSpacingAsync(Math.Clamp(_opts.MinRequestSpacingMs, 0, 5000), ct);
+            }
+
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_opts.TimeoutSeconds, 1, 60)));
 
@@ -591,7 +600,7 @@ public sealed class OpenAiProviderClient(
                 using var resp = await httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
                 var isTransient = resp.StatusCode == HttpStatusCode.TooManyRequests || (int)resp.StatusCode >= 500;
 
-                if (isTransient && attempt == 0)
+                if (isTransient && attempt + 1 < maxAttempts)
                 {
                     var delay = GetBoundedRetryDelay(resp.Headers.RetryAfter);
                     logger.LogWarning("Transient AI status {StatusCode} on {Path}; retrying once after {DelayMs}ms",
@@ -653,7 +662,7 @@ public sealed class OpenAiProviderClient(
             }
             catch (OperationCanceledException)
             {
-                if (attempt == 0)
+                if (attempt + 1 < maxAttempts)
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
                     continue;

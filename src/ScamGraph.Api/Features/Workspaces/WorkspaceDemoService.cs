@@ -31,7 +31,7 @@ public sealed class WorkspaceDemoService(
 
     public async Task<SessionInfoResponse> CreateWorkspaceAsync(HttpContext http, CancellationToken ct)
     {
-        var ipKey = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var ipKey = ClientIpResolver.ResolveClientIpKey(http, _secOpts);
         quotaGuard.CheckAndRecordWorkspaceCreation(ipKey);
 
         var now = DateTimeOffset.UtcNow;

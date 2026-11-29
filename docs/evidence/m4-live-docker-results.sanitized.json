@@ -1,0 +1,86 @@
+{
+  "sanitized": true,
+  "milestone": "M4",
+  "baseUrl": "http://127.0.0.1:8088",
+  "session": {
+    "sessionId": "<REDACTED_SESSION_METADATA>",
+    "workspaceId": "f52bddea-10c4-4781-82c1-fc8dd99dc3c4",
+    "workspaceDisplayId": "WS-759BCB",
+    "workspaceGeneration": 1,
+    "role": "reporter",
+    "canSwitchToAnalyst": true,
+    "aiMode": "live",
+    "csrfToken": "<REDACTED_CSRF_TOKEN>",
+    "features": {
+      "protectEnabled": true,
+      "discoveryEnabled": true,
+      "dashboardEnabled": true,
+      "imageInputEnabled": false
+    }
+  },
+  "emptyOverview": {
+    "asOf": "2026-11-28T15:11:56.8733402+00:00",
+    "windowDays": 7,
+    "period": {
+      "totalReports": 0,
+      "analyzedReports": 0,
+      "suspiciousReports": 0,
+      "insufficientInformationReports": 0,
+      "noClearIndicatorsReports": 0,
+      "unknownAssessmentReports": 0,
+      "pendingReports": 0,
+      "analyzingReports": 0,
+      "failedReports": 0
+    },
+    "knowledge": { "activeCards": 0, "draftVersions": 0 },
+    "queues": {
+      "pendingReports": 0,
+      "failedReports": 0,
+      "evidenceCandidates": 0,
+      "draftVersions": 0,
+      "discoveryPending": 0,
+      "discoveryStaleExcluded": 0
+    },
+    "discoveryEnabled": true
+  },
+  "populatedOverview": {
+    "asOf": "2026-11-28T15:12:33.9486262+00:00",
+    "windowDays": 7,
+    "period": {
+      "totalReports": 7,
+      "analyzedReports": 6,
+      "suspiciousReports": 5,
+      "insufficientInformationReports": 0,
+      "noClearIndicatorsReports": 1,
+      "unknownAssessmentReports": 0,
+      "pendingReports": 1,
+      "analyzingReports": 0,
+      "failedReports": 0
+    },
+    "knowledge": { "activeCards": 1, "draftVersions": 1 },
+    "queues": {
+      "pendingReports": 1,
+      "failedReports": 0,
+      "evidenceCandidates": 1,
+      "draftVersions": 1,
+      "discoveryPending": 0,
+      "discoveryStaleExcluded": 1
+    },
+    "trend": [
+      { "date": "2026-11-22", "totalReports": 0, "suspiciousReports": 0, "isPartialDay": false },
+      { "date": "2026-11-23", "totalReports": 0, "suspiciousReports": 0, "isPartialDay": false },
+      { "date": "2026-11-24", "totalReports": 0, "suspiciousReports": 0, "isPartialDay": false },
+      { "date": "2026-11-25", "totalReports": 0, "suspiciousReports": 0, "isPartialDay": false },
+      { "date": "2026-11-26", "totalReports": 0, "suspiciousReports": 0, "isPartialDay": false },
+      { "date": "2026-11-27", "totalReports": 0, "suspiciousReports": 0, "isPartialDay": false },
+      { "date": "2026-11-28", "totalReports": 7, "suspiciousReports": 5, "isPartialDay": true }
+    ],
+    "briefing": [
+      { "kind": "evidence_review", "count": 1, "route": "/investigation?tab=evidence" },
+      { "kind": "draft_approval", "count": 1, "route": "/patterns?status=draft" },
+      { "kind": "pending_reports", "count": 1, "route": "/investigation?status=pending" }
+    ],
+    "discoveryEnabled": true
+  },
+  "errors": []
+}

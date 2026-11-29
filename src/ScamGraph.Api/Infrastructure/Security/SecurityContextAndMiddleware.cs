@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -107,10 +108,20 @@ public static class SessionCookieHelper
     }
 }
 
+public sealed record ProviderAttemptSnapshot(
+    string UtcDay,
+    int ChatCalls,
+    int ChatRetries,
+    int EmbeddingCalls,
+    int EmbeddingRetries,
+    int TotalHttpAttempts,
+    int DailyAttemptLimit);
+
 public sealed class QuotaAndConcurrencyGuard
 {
     private readonly DemoOptions _options;
     private readonly SemaphoreSlim _inferenceSemaphore;
+    private readonly SemaphoreSlim _providerSpacingSemaphore = new(1, 1);
     private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _ipWorkspaceCreates = new();
     private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceAnalysisStarts = new();
     private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceDiscoveryScans = new();
@@ -119,6 +130,11 @@ public sealed class QuotaAndConcurrencyGuard
     private readonly Lock _globalLock = new();
     private DateOnly _globalBudgetDay = DateOnly.FromDateTime(DateTime.UtcNow);
     private int _globalDailyRequestsUsed;
+    private int _chatCallsToday;
+    private int _chatRetriesToday;
+    private int _embeddingCallsToday;
+    private int _embeddingRetriesToday;
+    private DateTimeOffset _lastProviderAttemptUtc = DateTimeOffset.MinValue;
 
     public QuotaAndConcurrencyGuard(IOptions<DemoOptions> options)
     {
@@ -136,6 +152,78 @@ public sealed class QuotaAndConcurrencyGuard
                 RollDayIfNeeded();
                 return _globalDailyRequestsUsed;
             }
+        }
+    }
+
+    public void RecordAndCheckProviderAttempt(bool isEmbedding, bool isRetry)
+    {
+        lock (_globalLock)
+        {
+            RollDayIfNeeded();
+            var used = _chatCallsToday + _chatRetriesToday + _embeddingCallsToday + _embeddingRetriesToday;
+            if (_options.GlobalDailyProviderAttemptLimit > 0 && used >= _options.GlobalDailyProviderAttemptLimit)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status429TooManyRequests,
+                    "GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED",
+                    "Đã đạt trần lượt gọi HTTP tới nhà cung cấp AI trong ngày",
+                    "Hệ thống đã chạm giới hạn bảo vệ số lần gọi vật lý (bao gồm retry) tới AI trong ngày UTC hiện tại. Không chuyển sang mock ẩn.");
+            }
+
+            if (isEmbedding)
+            {
+                if (isRetry) _embeddingRetriesToday++;
+                else _embeddingCallsToday++;
+            }
+            else
+            {
+                if (isRetry) _chatRetriesToday++;
+                else _chatCallsToday++;
+            }
+        }
+    }
+
+    public ProviderAttemptSnapshot GetProviderAttemptSnapshot()
+    {
+        lock (_globalLock)
+        {
+            RollDayIfNeeded();
+            var total = _chatCallsToday + _chatRetriesToday + _embeddingCallsToday + _embeddingRetriesToday;
+            return new ProviderAttemptSnapshot(
+                _globalBudgetDay.ToString("yyyy-MM-dd"),
+                _chatCallsToday,
+                _chatRetriesToday,
+                _embeddingCallsToday,
+                _embeddingRetriesToday,
+                total,
+                _options.GlobalDailyProviderAttemptLimit);
+        }
+    }
+
+    public async Task EnforceProviderSpacingAsync(int minSpacingMs, CancellationToken ct)
+    {
+        if (minSpacingMs <= 0) return;
+
+        await _providerSpacingSemaphore.WaitAsync(ct);
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_lastProviderAttemptUtc != DateTimeOffset.MinValue)
+            {
+                var elapsed = now - _lastProviderAttemptUtc;
+                var required = TimeSpan.FromMilliseconds(minSpacingMs);
+                if (elapsed < required)
+                {
+                    await Task.Delay(required - elapsed, ct);
+                    now = DateTimeOffset.UtcNow;
+                }
+            }
+
+            _lastProviderAttemptUtc = now;
+        }
+        finally
+        {
+            _providerSpacingSemaphore.Release();
         }
     }
 
@@ -317,6 +405,10 @@ public sealed class QuotaAndConcurrencyGuard
         {
             _globalBudgetDay = today;
             _globalDailyRequestsUsed = 0;
+            _chatCallsToday = 0;
+            _chatRetriesToday = 0;
+            _embeddingCallsToday = 0;
+            _embeddingRetriesToday = 0;
         }
     }
 
@@ -483,5 +575,97 @@ public sealed class DemoSessionAuthMiddleware(RequestDelegate next)
         }
 
         await next(context);
+    }
+}
+
+/// <summary>
+/// Captures the normalized socket peer IP before ForwardedHeadersMiddleware mutates Connection.RemoteIpAddress,
+/// ensuring IPv4-mapped IPv6 addresses (e.g., ::ffff:10.0.0.1) match IPv4 KnownIPNetworks consistently.
+/// </summary>
+public sealed class RawPeerIpCaptureMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var peer = ClientIpResolver.Normalize(context.Connection.RemoteIpAddress);
+        if (peer is not null)
+        {
+            context.Connection.RemoteIpAddress = peer;
+            context.Items[ClientIpResolver.RawPeerIpItemKey] = peer;
+        }
+
+        await next(context);
+    }
+}
+
+public static class ClientIpResolver
+{
+    public const string RawPeerIpItemKey = "__ScamGraph_RawPeerIp";
+
+    public static readonly IReadOnlyList<System.Net.IPNetwork> RenderInternalProxyNetworks =
+    [
+        System.Net.IPNetwork.Parse("127.0.0.0/8"),
+        System.Net.IPNetwork.Parse("10.0.0.0/8"),
+        System.Net.IPNetwork.Parse("172.16.0.0/12"),
+        System.Net.IPNetwork.Parse("192.168.0.0/16"),
+        System.Net.IPNetwork.Parse("::1/128"),
+        System.Net.IPNetwork.Parse("fc00::/7")
+    ];
+
+    public static IPAddress? Normalize(IPAddress? address)
+    {
+        if (address is null) return null;
+        return address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+    }
+
+    public static bool IsTrustedRenderInternalPeer(IPAddress? rawPeer)
+    {
+        var normalized = Normalize(rawPeer);
+        if (normalized is null) return false;
+        if (IPAddress.IsLoopback(normalized)) return true;
+        foreach (var net in RenderInternalProxyNetworks)
+        {
+            if (net.Contains(normalized)) return true;
+        }
+        return false;
+    }
+
+    public static string ResolveClientIpKey(HttpContext http, SecurityOptions secOpts)
+    {
+        var rawPeer = Normalize(http.Items.TryGetValue(RawPeerIpItemKey, out var cached) ? cached as IPAddress : null)
+                      ?? Normalize(http.Connection.RemoteIpAddress);
+
+        if (rawPeer is null)
+        {
+            return "unknown";
+        }
+
+        if (string.Equals(secOpts.ProxyTrustMode, "Render", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!IsTrustedRenderInternalPeer(rawPeer))
+            {
+                // Untrusted direct caller: ignore all forwarded headers to prevent spoofing
+                return rawPeer.ToString();
+            }
+
+            // Render routes through Cloudflare edge; CF-Connecting-IP / True-Client-IP cannot be spoofed by end clients
+            foreach (var headerName in new[] { "CF-Connecting-IP", "True-Client-IP" })
+            {
+                var rawVal = http.Request.Headers[headerName].FirstOrDefault()?.Trim();
+                if (!string.IsNullOrWhiteSpace(rawVal) && IPAddress.TryParse(rawVal, out var edgeIp))
+                {
+                    return Normalize(edgeIp)!.ToString();
+                }
+            }
+
+            return Normalize(http.Connection.RemoteIpAddress)?.ToString() ?? rawPeer.ToString();
+        }
+
+        // LoopbackOnly (default): trust forwarded IP only if the raw TCP peer itself is loopback
+        if (IPAddress.IsLoopback(rawPeer))
+        {
+            return Normalize(http.Connection.RemoteIpAddress)?.ToString() ?? rawPeer.ToString();
+        }
+
+        return rawPeer.ToString();
     }
 }

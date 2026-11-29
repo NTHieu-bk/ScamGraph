@@ -71,6 +71,16 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 
 ---
 
+## 1F. Kết quả Chuẩn bị M1.5 Staging Hardening (`M1.5A–M1.5D` & `M1.5F`, `2026-11-29`)
+
+| Hạng mục | Lệnh thực thi | Exit Code | Chế độ AI | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| Staging Readiness + Proxy + Attempt Budget + Real PG TTL (`StagingReadinessIntegrationTests`) | `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln -m:1 --no-build` | `0` | `mock` + HTTP Stub + **Real PostgreSQL `17.12` + `pgvector`** | **`25/25` Unit + `23/23` Integration (`0` failed, `0` skipped — 7/7 real PG suites)**: `ProxyTrustBoundary` (`LoopbackOnly`/`Render`, chặn spoof, HTTPS cookie, cô lập IP), `ProviderAttemptBudget` (`GlobalDailyProviderAttemptLimit=3`, HTTP `429`), `ProductionGuards` (`503` khi `SqliteFallback`, lỗi nhanh khi dev password), `Postgres_ExpiredWorkspaceCleanup` (xóa sạch workspace quá hạn, giữ nguyên workspace active + `global_quota_counters`, `/health/ready` kiểm `vector` extension + migration) | `PASS` |
+| Frontend Vitest + Vite Build + Playwright E2E (`V4` + `V5`) | `npm test && npm run build` + `test:e2e` (`127.0.0.1:5095`) | `0` | `AI__Mode=mock` (Edge) | **`17/17` Vitest** (`0` build errors) + **`5/5` Playwright E2E (`13.3s`)** | `PASS_MOCK` |
+| 512 MB Production Docker Container + Local Staging Smoke Rehearsal | `docker run --memory=512m` + `ALLOW_HTTP_LOCAL=true node scripts/staging-live-smoke.mjs` | `0` | `AI__Mode=live` (`0` AI calls) | Ready sau **`3507 ms`**, tiêu thụ **`65.17 MiB / 512 MiB` (`12.73%`)**, SPA bundle `0` secret leak, CSRF `403`, RBAC `403`, isolation `404`, `/dashboard/overview` & `/discovery/scan` `200` (`PASS_STAGING_SMOKE`) | `PASS` *(Local Docker)* |
+
+---
+
 ## 2. Ma trận Kiểm thử V5 (`V5-R01` – `V5-L02` theo `IMPLEMENT_V5.md` §13)
 
 | ID | Nhóm | Trạng thái hiện tại | Ghi chú / Bằng chứng |
@@ -85,4 +95,4 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 | `V5-D01` – `V5-D14` | M3 Emerging Scam Discovery + M3.1 concurrency hardening | **`PASS` / `PASS_LIVE`** | `25/25` unit, M3 + M3.1 real PostgreSQL race tests (`0` skipped), `4/4` `DiscoveryPage.test.tsx`, Playwright E2E, Live Gemini demo ([`V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md)). |
 | `V5-W01` – `V5-W02` | M4 Fraud Intelligence Workspace (`GET /api/v1/dashboard/overview`, `RepeatableRead`, RBAC, zero AI calls, Analyst Sidebar/Drawer) | **`PASS` / `PASS_LIVE`** | `DashboardIntegrationTests` (SQLite + PG 17 thật), `3/3` `DashboardPage.test.tsx`, Playwright E2E, Live Gemini Docker + 7 screenshots ([`V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md)). |
 | `V5-I01` – `V5-I05` | M5 Optional Multimodal Image | `NOT_RUN` | Tùy chọn (`OPTIONAL`). |
-| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Chờ M1.5 staging HTTPS. |
+| `V5-L01` – `V5-L02` | Public HTTPS External E2E | `BLOCKED` | Script `staging-live-smoke.mjs` & `external-live-acceptance.mjs` đã sẵn sàng + chạy đạt trên Docker `512 MB`; chờ Owner deploy Render + Neon (`M1.5E`) để chạy trên URL HTTPS công khai (`M1.5G`). |

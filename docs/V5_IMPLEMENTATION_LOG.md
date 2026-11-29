@@ -306,3 +306,24 @@ Nhật ký thực thi từng milestone theo đúng mẫu báo cáo trong [`IMPLE
   - `npm --prefix src/scamgraph-web run test && build`: **`17/17` Vitest passed** (`DashboardPage.test.tsx` + `DiscoveryPage` + `ProtectPage` + `StatusBadges`), `tsc -b && vite build` `0` errors.
   - Playwright E2E (`127.0.0.1:5095`, `ASPNETCORE_ENVIRONMENT=Testing`, `AI__Mode=mock`): **`5/5` passed (`12.4s`)**.
   - Live Docker (`127.0.0.1:8088`, PG `17.12` + Gemini Free Tier `\$0.00`) via `scripts/reproduce-m4-workspace-demo.mjs`: captured all 7 verified screenshots in `docs/screenshots/v5-workspace/` (`totalReports=7`, `analyzedReports=6`, `suspiciousReports=5`, `noClearIndicatorsReports=1`, `pendingReports=1`, `activeCards=1`, `draftVersions=1`, `evidenceCandidates=1`, `discoveryStaleExcluded=1`), full report at [`docs/V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md).
+
+---
+
+## Milestone M1.5 (Prep Complete: `M1.5A–M1.5D` & `M1.5F`, `2026-11-29`) — Render + Neon Staging Hardening
+- **Status:** `IN_PROGRESS` (`G1` remains **`BLOCKED`** pending Owner account deployment `M1.5E` + External Live E2E `M1.5G`)
+- **Quota & Attempt Protection (`M1.5B`):**
+  - Added `Ai:MaxRetriesPerCall` (default `1`), `Ai:MinRequestSpacingMs`, and `Demo:GlobalDailyProviderAttemptLimit` (`ScamGraphOptions.cs`, `QuotaAndConcurrencyGuard`, `OpenAiProviderClient.cs`), tracking `ChatCalls`, `ChatRetries`, `EmbeddingCalls`, and `EmbeddingRetries` separately and enforcing HTTP `429 GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED` before provider calls without mock fallback.
+  - Corrected staging math in [`docs/V5_STAGING_HOSTING_PLAN.md`](./V5_STAGING_HOSTING_PLAN.md): `1` analysis = `3` normal HTTP calls (`2 Chat + 1 Embed`), worst-case **`6` HTTP attempts (`4 Chat + 2 Embed`)** under `MaxRetriesPerCall=1`; `render.yaml` locks cautious `GlobalDailyRequestLimit=30` + `GlobalDailyProviderAttemptLimit=180` + `MaxConcurrentInferences=1`.
+- **Production Security, Reverse Proxy & TTL Cleanup (`M1.5C`–`M1.5D`):**
+  - Added `Security:ProxyTrustMode` (`LoopbackOnly` | `Render`), `RawPeerIpCaptureMiddleware`, and `ClientIpResolver` (`SecurityContextAndMiddleware.cs`, `Program.cs`, `WorkspaceDemoService.cs`) enforcing RFC1918/loopback proxy trust boundary (`CF-Connecting-IP`/`True-Client-IP`/`X-Forwarded-Proto`), normalizing `::ffff:10.x.x.x`, and ignoring spoofed headers from untrusted public peers.
+  - Added `WorkspaceRetentionCleaner` + `ExpiredWorkspaceCleanupHostedService` (`WorkspaceRetentionCleaner.cs`) for bounded batched cleanup of expired workspaces (`FOR UPDATE SKIP LOCKED`, skips `InFlight` analyses, leaves `GlobalQuotaCounters` untouched).
+  - Tightened `Production` Postgres default-password rejection & `/api/v1/health/ready` checks (`pg_extension vector`, pending migrations, rejecting `SqliteFallback`), created Render Free blueprint [`render.yaml`](../render.yaml), initial [`docs/V5_PUBLIC_DEMO_GUIDE.md`](./V5_PUBLIC_DEMO_GUIDE.md), sanitized [`m3-live-docker-results.sanitized.json`](./evidence/m3-live-docker-results.sanitized.json) and [`m4-live-docker-results.sanitized.json`](./evidence/m4-live-docker-results.sanitized.json).
+- **Smoke & External Acceptance Tooling (`M1.5F`–`M1.5G`):**
+  - Rewrote [`scripts/staging-live-smoke.mjs`](../scripts/staging-live-smoke.mjs) (`STAGING_URL`/`E2E_BASE_URL`, opt-in `RUN_LIVE_ANALYZE=true`, `0` AI calls default, JS secret scan, `SameSite=Lax` + `HttpOnly`/`Secure` cookies, CSRF `403`, Analyst RBAC `403`, cross-workspace `404`, `/dashboard/overview` & `/discovery/*` schema, sanitized JSON output).
+  - Created [`scripts/external-live-acceptance.mjs`](../scripts/external-live-acceptance.mjs) for M1.5G public HTTPS verification.
+- **Verification Results:**
+  - `dotnet build ScamGraph.sln -m:1 -nr:false --no-restore`: `0 Warning(s), 0 Error(s)`.
+  - `REQUIRE_POSTGRES_TESTS=true` `dotnet test ScamGraph.sln -m:1 --no-build`: **`25/25` unit + `23/23` integration (`0` failed, `0` skipped — 7/7 real PostgreSQL suites including `StagingReadinessIntegrationTests`)**.
+  - `npm --prefix src/scamgraph-web run test && build`: **`17/17` Vitest**, `tsc -b && vite build` `0` errors.
+  - Playwright E2E (`127.0.0.1:5095`, `ASPNETCORE_ENVIRONMENT=Testing`): **`5/5` passed (`13.3s`)**.
+  - Production Docker container under `--memory=512m` (`DOTNET_GCHeapHardLimitPercent=75`): ready in `3507 ms`, **`65.17 MiB / 512 MiB` (`12.73%`)**, local `staging-live-smoke.mjs` (`0` AI calls) → `PASS_STAGING_SMOKE`.

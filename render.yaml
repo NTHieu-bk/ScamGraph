@@ -1,0 +1,78 @@
+services:
+  - type: web
+    name: scamgraph-v5
+    runtime: docker
+    plan: free
+    numInstances: 1
+    region: singapore
+    branch: upgrade/scamgraph-v5
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+      - key: DOTNET_GCHeapHardLimitPercent
+        value: "75"
+      - key: Database__Provider
+        value: Postgres
+      - key: Database__AutoMigrateOnStartup
+        value: "true"
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      - key: AI__Provider
+        value: OpenAI
+      - key: AI__BaseUrl
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      - key: AI__ApiKey
+        sync: false
+      - key: AI__ChatModel
+        value: gemini-3.5-flash-lite
+      - key: AI__EmbeddingModel
+        value: gemini-embedding-001
+      - key: AI__EmbeddingDimension
+        value: "1536"
+      - key: AI__Mode
+        value: live
+      - key: AI__TopK
+        value: "5"
+      - key: AI__MinimumSimilarity
+        value: "0.65"
+      - key: AI__MaxRetriesPerCall
+        value: "1"
+      - key: AI__MinRequestSpacingMs
+        value: "0"
+      - key: Security__EntityHmacSecret
+        sync: false
+      - key: Security__RequireSecureCookies
+        value: "true"
+      - key: Security__ProxyTrustMode
+        value: Render
+      - key: Features__ProtectEnabled
+        value: "true"
+      - key: Features__DiscoveryEnabled
+        value: "true"
+      - key: Features__DashboardEnabled
+        value: "true"
+      - key: Features__ImageInputEnabled
+        value: "false"
+      - key: Demo__WorkspaceTtlHours
+        value: "24"
+      - key: Demo__GlobalDailyRequestLimit
+        value: "30"
+      - key: Demo__GlobalDailyProviderAttemptLimit
+        value: "180"
+      - key: Demo__MaxConcurrentInferences
+        value: "1"
+      - key: Demo__MaxReportsPerDay
+        value: "20"
+      - key: Demo__MaxAnalysesPer10Minutes
+        value: "6"
+      - key: Demo__WorkspaceCreatesPerHourPerIp
+        value: "5"
+      - key: Demo__EnableExpiredWorkspaceCleanup
+        value: "true"

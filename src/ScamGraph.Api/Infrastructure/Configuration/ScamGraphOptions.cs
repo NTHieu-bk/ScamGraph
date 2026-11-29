@@ -23,6 +23,8 @@ public sealed class AiOptions
     public double MinimumSimilarity { get; set; } = 0.65;
     public int TimeoutSeconds { get; set; } = 20;
     public int MaxResponseBytes { get; set; } = 262_144;
+    public int MaxRetriesPerCall { get; set; } = 1;
+    public int MinRequestSpacingMs { get; set; } = 0;
     public string PromptVersion { get; set; } = "v4.1";
     public string DescriptorVersion { get; set; } = "desc-v1";
 }
@@ -35,9 +37,14 @@ public sealed class DemoOptions
     public int MaxReportsPerDay { get; set; } = 30;
     public int MaxAnalysesPer10Minutes { get; set; } = 10;
     public int GlobalDailyRequestLimit { get; set; } = 500;
+    public int GlobalDailyProviderAttemptLimit { get; set; } = 0; // 0 = unbounded locally; e.g. 180 on staging
     public int MaxConcurrentInferences { get; set; } = 2;
     public int WorkspaceCreatesPerHourPerIp { get; set; } = 20;
     public bool SeedFixturesOnWorkspaceCreate { get; set; } = false;
+    public bool EnableExpiredWorkspaceCleanup { get; set; } = true;
+    public int CleanupIntervalMinutes { get; set; } = 30;
+    public int ExpiredWorkspaceGraceMinutes { get; set; } = 15;
+    public int CleanupBatchSize { get; set; } = 20;
 }
 
 public sealed class SecurityOptions
@@ -45,6 +52,7 @@ public sealed class SecurityOptions
     public const string SectionName = "Security";
     public string EntityHmacSecret { get; set; } = string.Empty;
     public bool RequireSecureCookies { get; set; } = false;
+    public string ProxyTrustMode { get; set; } = "LoopbackOnly"; // LoopbackOnly | Render
 }
 
 public sealed class FeatureFlagsOptions
