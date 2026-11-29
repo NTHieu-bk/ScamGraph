@@ -115,13 +115,17 @@ public sealed record ProviderAttemptSnapshot(
     int EmbeddingCalls,
     int EmbeddingRetries,
     int TotalHttpAttempts,
-    int DailyAttemptLimit);
+    int DailyAttemptLimit,
+    int DailyChatAttemptLimit = 0,
+    int DailyEmbeddingAttemptLimit = 0,
+    bool CounterScopeIsProcessLocal = true);
 
 public sealed class QuotaAndConcurrencyGuard
 {
     private readonly DemoOptions _options;
     private readonly SemaphoreSlim _inferenceSemaphore;
-    private readonly SemaphoreSlim _providerSpacingSemaphore = new(1, 1);
+    private readonly SemaphoreSlim _chatSpacingSemaphore = new(1, 1);
+    private readonly SemaphoreSlim _embeddingSpacingSemaphore = new(1, 1);
     private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _ipWorkspaceCreates = new();
     private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceAnalysisStarts = new();
     private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceDiscoveryScans = new();
@@ -134,7 +138,8 @@ public sealed class QuotaAndConcurrencyGuard
     private int _chatRetriesToday;
     private int _embeddingCallsToday;
     private int _embeddingRetriesToday;
-    private DateTimeOffset _lastProviderAttemptUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastChatAttemptUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastEmbeddingAttemptUtc = DateTimeOffset.MinValue;
 
     public QuotaAndConcurrencyGuard(IOptions<DemoOptions> options)
     {
@@ -160,14 +165,35 @@ public sealed class QuotaAndConcurrencyGuard
         lock (_globalLock)
         {
             RollDayIfNeeded();
-            var used = _chatCallsToday + _chatRetriesToday + _embeddingCallsToday + _embeddingRetriesToday;
+            var chatUsed = _chatCallsToday + _chatRetriesToday;
+            var embedUsed = _embeddingCallsToday + _embeddingRetriesToday;
+            var used = chatUsed + embedUsed;
+
             if (_options.GlobalDailyProviderAttemptLimit > 0 && used >= _options.GlobalDailyProviderAttemptLimit)
             {
                 throw new ApiProblemException(
                     StatusCodes.Status429TooManyRequests,
                     "GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED",
                     "Đã đạt trần lượt gọi HTTP tới nhà cung cấp AI trong ngày",
-                    "Hệ thống đã chạm giới hạn bảo vệ số lần gọi vật lý (bao gồm retry) tới AI trong ngày UTC hiện tại. Không chuyển sang mock ẩn.");
+                    "Hệ thống đã chạm giới hạn bảo vệ tổng số lượt gọi vật lý (bao gồm retry) tới AI trong ngày UTC hiện tại (bộ đếm trong tiến trình hiện tại). Không chuyển sang mock ẩn.");
+            }
+
+            if (!isEmbedding && _options.GlobalDailyChatAttemptLimit > 0 && chatUsed >= _options.GlobalDailyChatAttemptLimit)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status429TooManyRequests,
+                    "GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED",
+                    "Đã đạt trần lượt gọi HTTP Chat trong ngày",
+                    $"Hệ thống đã chạm giới hạn {_options.GlobalDailyChatAttemptLimit} lượt gọi Chat (bao gồm retry) trong ngày UTC hiện tại. Không chuyển sang mock ẩn.");
+            }
+
+            if (isEmbedding && _options.GlobalDailyEmbeddingAttemptLimit > 0 && embedUsed >= _options.GlobalDailyEmbeddingAttemptLimit)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status429TooManyRequests,
+                    "GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED",
+                    "Đã đạt trần lượt gọi HTTP Embedding trong ngày",
+                    $"Hệ thống đã chạm giới hạn {_options.GlobalDailyEmbeddingAttemptLimit} lượt gọi Embedding (bao gồm retry) trong ngày UTC hiện tại. Không chuyển sang mock ẩn.");
             }
 
             if (isEmbedding)
@@ -196,22 +222,31 @@ public sealed class QuotaAndConcurrencyGuard
                 _embeddingCallsToday,
                 _embeddingRetriesToday,
                 total,
-                _options.GlobalDailyProviderAttemptLimit);
+                _options.GlobalDailyProviderAttemptLimit,
+                _options.GlobalDailyChatAttemptLimit,
+                _options.GlobalDailyEmbeddingAttemptLimit,
+                CounterScopeIsProcessLocal: true);
         }
     }
 
-    public async Task EnforceProviderSpacingAsync(int minSpacingMs, CancellationToken ct)
-    {
-        if (minSpacingMs <= 0) return;
+    public Task EnforceProviderSpacingAsync(int minSpacingMs, CancellationToken ct)
+        => EnforceProviderSpacingAsync(isEmbedding: false, minSpacingMs, ct);
 
-        await _providerSpacingSemaphore.WaitAsync(ct);
+    public async Task EnforceProviderSpacingAsync(bool isEmbedding, int minSpacingMs, CancellationToken ct)
+    {
+        var clampedMs = Math.Clamp(minSpacingMs, 0, 15_000);
+        if (clampedMs <= 0) return;
+
+        var semaphore = isEmbedding ? _embeddingSpacingSemaphore : _chatSpacingSemaphore;
+        await semaphore.WaitAsync(ct);
         try
         {
             var now = DateTimeOffset.UtcNow;
-            if (_lastProviderAttemptUtc != DateTimeOffset.MinValue)
+            var lastAttempt = isEmbedding ? _lastEmbeddingAttemptUtc : _lastChatAttemptUtc;
+            if (lastAttempt != DateTimeOffset.MinValue)
             {
-                var elapsed = now - _lastProviderAttemptUtc;
-                var required = TimeSpan.FromMilliseconds(minSpacingMs);
+                var elapsed = now - lastAttempt;
+                var required = TimeSpan.FromMilliseconds(clampedMs);
                 if (elapsed < required)
                 {
                     await Task.Delay(required - elapsed, ct);
@@ -219,11 +254,18 @@ public sealed class QuotaAndConcurrencyGuard
                 }
             }
 
-            _lastProviderAttemptUtc = now;
+            if (isEmbedding)
+            {
+                _lastEmbeddingAttemptUtc = now;
+            }
+            else
+            {
+                _lastChatAttemptUtc = now;
+            }
         }
         finally
         {
-            _providerSpacingSemaphore.Release();
+            semaphore.Release();
         }
     }
 

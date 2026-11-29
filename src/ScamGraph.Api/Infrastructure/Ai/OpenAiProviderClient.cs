@@ -102,7 +102,8 @@ public sealed class OpenAiProviderClient(
             ct,
             overrideBaseUrl: ResolveEmbeddingBaseUrl(),
             overrideApiKey: ResolveEmbeddingApiKey(),
-            useAnthropicHeaders: false);
+            useAnthropicHeaders: false,
+            isEmbedding: true);
         sw.Stop();
 
         var root = doc.RootElement;
@@ -491,7 +492,23 @@ public sealed class OpenAiProviderClient(
         !string.IsNullOrWhiteSpace(_opts.EmbeddingBaseUrl) ? _opts.EmbeddingBaseUrl : _opts.BaseUrl;
 
     private string ResolveEmbeddingApiKey() =>
-        !string.IsNullOrWhiteSpace(_opts.EmbeddingApiKey) ? _opts.EmbeddingApiKey : _opts.ApiKey;
+        HasDistinctEmbeddingOrigin() ? _opts.EmbeddingApiKey
+        : !string.IsNullOrWhiteSpace(_opts.EmbeddingApiKey) ? _opts.EmbeddingApiKey
+        : _opts.ApiKey;
+
+    private bool HasDistinctEmbeddingOrigin()
+    {
+        if (string.IsNullOrWhiteSpace(_opts.EmbeddingBaseUrl)) return false;
+        if (!Uri.TryCreate(_opts.BaseUrl, UriKind.Absolute, out var chatUri) ||
+            !Uri.TryCreate(_opts.EmbeddingBaseUrl, UriKind.Absolute, out var embUri))
+        {
+            return !string.Equals(_opts.BaseUrl.Trim().TrimEnd('/'), _opts.EmbeddingBaseUrl.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return !string.Equals(chatUri.Scheme, embUri.Scheme, StringComparison.OrdinalIgnoreCase)
+               || !string.Equals(chatUri.Host, embUri.Host, StringComparison.OrdinalIgnoreCase)
+               || chatUri.Port != embUri.Port;
+    }
 
     private async Task<(string ContentJson, string Model, int? PromptTokens, int? CompletionTokens)> CallStructuredChatAsync(
         string schemaName,
@@ -729,27 +746,31 @@ public sealed class OpenAiProviderClient(
         CancellationToken ct,
         string? overrideBaseUrl = null,
         string? overrideApiKey = null,
-        bool useAnthropicHeaders = false)
+        bool useAnthropicHeaders = false,
+        bool isEmbedding = false)
     {
         ct.ThrowIfCancellationRequested();
-        var baseUrl = (overrideBaseUrl ?? _opts.BaseUrl).TrimEnd('/');
-        var apiKey = overrideApiKey ?? _opts.ApiKey;
+        var baseUrl = (isEmbedding ? (overrideBaseUrl ?? ResolveEmbeddingBaseUrl()) : _opts.BaseUrl).TrimEnd('/');
+        var apiKey = isEmbedding ? (overrideApiKey ?? ResolveEmbeddingApiKey()) : _opts.ApiKey;
         var url = $"{baseUrl}/{relativePath.TrimStart('/')}";
         var serialized = payload.ToJsonString();
-        var isEmbedding = relativePath.Contains("embeddings", StringComparison.OrdinalIgnoreCase);
+        var effectiveSpacingMs = isEmbedding
+            ? (_opts.MinEmbeddingSpacingMs > 0 ? _opts.MinEmbeddingSpacingMs : _opts.MinRequestSpacingMs)
+            : (_opts.MinChatSpacingMs > 0 ? _opts.MinChatSpacingMs : _opts.MinRequestSpacingMs);
+        var clampedSpacingMs = Math.Clamp(effectiveSpacingMs, 0, 15_000);
         var maxAttempts = 1 + Math.Clamp(_opts.MaxRetriesPerCall, 0, 2);
 
         for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             quotaGuard?.RecordAndCheckProviderAttempt(isEmbedding, isRetry: attempt > 0);
-            if (quotaGuard is not null && _opts.MinRequestSpacingMs > 0)
+            if (quotaGuard is not null && clampedSpacingMs > 0)
             {
-                await quotaGuard.EnforceProviderSpacingAsync(Math.Clamp(_opts.MinRequestSpacingMs, 0, 5000), ct);
+                await quotaGuard.EnforceProviderSpacingAsync(isEmbedding, clampedSpacingMs, ct);
             }
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_opts.TimeoutSeconds, 1, 60)));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_opts.TimeoutSeconds, 1, 120)));
 
             try
             {
@@ -849,6 +870,15 @@ public sealed class OpenAiProviderClient(
 
     private void EnsureConfiguredForLive()
     {
+        if (HasDistinctEmbeddingOrigin() && string.IsNullOrWhiteSpace(_opts.EmbeddingApiKey))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status503ServiceUnavailable,
+                "AI_CREDENTIAL_MISSING",
+                "Thiếu khóa API riêng cho dịch vụ Embedding khác miền",
+                "Khi cấu hình AI__EmbeddingBaseUrl khác miền với AI__BaseUrl, bắt buộc phải cấu hình AI__EmbeddingApiKey riêng biệt để ngăn gửi nhầm khóa API sang miền khác.");
+        }
+
         if (string.IsNullOrWhiteSpace(_opts.ApiKey) ||
             string.IsNullOrWhiteSpace(ResolveEmbeddingApiKey()) ||
             string.IsNullOrWhiteSpace(_opts.ChatModel) ||

@@ -215,6 +215,17 @@ public static class DatasetIntegrityValidator
         var joined = string.Join("\n", subset.Select(r => $"{r.Id}:{r.Text}"));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(joined)));
     }
+
+    public static string ComputeNormalizedLfSha256(string filePath)
+    {
+        var text = File.ReadAllText(filePath, Encoding.UTF8);
+        if (text.Length > 0 && text[0] == '\uFEFF')
+        {
+            text = text[1..];
+        }
+        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+    }
 }
 
 public static class EvaluationMetricsCalculator

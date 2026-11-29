@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using ScamGraph.Api.Infrastructure.Persistence;
 using ScamGraph.EvalRunner;
@@ -206,6 +208,122 @@ public sealed class EvaluationMetricsAndIntegrityTests
             Assert.Contains(v2Records, r => r.GroundTruthEvidencePeers.Count > 0 && r.GroundTruthCampaignPeers.Count == 0);
             Assert.Contains(v2Records, r => r.GroundTruthCampaignPeers.Count > 0 && r.GroundTruthEvidencePeers.Count == 0);
         }
+    }
+
+    [Fact]
+    public async Task M6_LfNormalizedHashParity_And_EvalRunner_FrozenConfig_And_ResumeIntegrity_Work()
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"sg_eval_m6_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpRoot);
+        try
+        {
+            // 1. Verify LF-normalized SHA-256 produces identical hashes for CRLF and LF line endings
+            var crlfPath = Path.Combine(tmpRoot, "crlf.txt");
+            var lfPath = Path.Combine(tmpRoot, "lf.txt");
+            await File.WriteAllBytesAsync(crlfPath, Encoding.UTF8.GetBytes("{\"id\":\"1\"}\r\n{\"id\":\"2\"}\r\n"));
+            await File.WriteAllBytesAsync(lfPath, Encoding.UTF8.GetBytes("{\"id\":\"1\"}\n{\"id\":\"2\"}\n"));
+            Assert.Equal(
+                DatasetIntegrityValidator.ComputeNormalizedLfSha256(lfPath),
+                DatasetIntegrityValidator.ComputeNormalizedLfSha256(crlfPath));
+
+            // 2. Verify EvalRunner CLI rejects Hybrid config against V4 frozen_config.json & validates resume aiMode/baseline
+            var repoRoot = FindRepoRoot();
+            var runnerExe = Path.Combine(repoRoot, "evaluation", "runner", "bin", "Debug", "net10.0", "ScamGraph.EvalRunner.dll");
+            Assert.True(File.Exists(runnerExe), $"Expected EvalRunner binary at {runnerExe}");
+
+            var frozenV4Path = Path.Combine(repoRoot, "evaluation", "results", "run-20261128-093502-v1-all-test-live", "frozen_config.json");
+            var outDir = Path.Combine(tmpRoot, "out");
+
+            var (mismatchExit, mismatchErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--baseline", "D", "--split", "validation", "--ai-mode", "mock_smoke", "--frozen-config", frozenV4Path, "--out-dir", outDir],
+                new Dictionary<string, string>
+                {
+                    ["AI__Provider"] = "OpenAI",
+                    ["AI__ChatProtocol"] = "AnthropicMessages",
+                    ["AI__BaseUrl"] = "https://1gw.gwai.cloud/v1",
+                    ["AI__EmbeddingBaseUrl"] = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                    ["AI__ChatModel"] = "gemini-3.8-flash",
+                    ["AI__EmbeddingModel"] = "gemini-embedding-001",
+                    ["AI__ApiKey"] = "",
+                    ["AI__EmbeddingApiKey"] = ""
+                });
+            Assert.Equal(1, mismatchExit);
+            Assert.Contains("FROZEN_CONFIG_MISMATCH", mismatchErr, StringComparison.Ordinal);
+
+            // 2b. Verify V4 OpenAI-compatible Gemini config matches M1.4 frozen_config.json without mismatch (blocks on missing live key -> exit 2)
+            var (v4MatchExit, v4MatchErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--baseline", "D", "--split", "validation", "--ai-mode", "live", "--frozen-config", frozenV4Path, "--out-dir", outDir],
+                new Dictionary<string, string>
+                {
+                    ["AI__Provider"] = "Gemini",
+                    ["AI__ChatProtocol"] = "OpenAiChatCompletions",
+                    ["AI__BaseUrl"] = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                    ["AI__EmbeddingBaseUrl"] = "",
+                    ["AI__ChatModel"] = "gemini-3.5-flash-lite",
+                    ["AI__EmbeddingModel"] = "gemini-embedding-001",
+                    ["AI__ApiKey"] = "",
+                    ["AI__EmbeddingApiKey"] = ""
+                });
+            Assert.Equal(2, v4MatchExit);
+            Assert.Contains("BLOCKED:", v4MatchErr, StringComparison.Ordinal);
+
+            // 3. Create a mock_smoke run for Baseline A, then verify --resume-dir rejects mismatched --ai-mode and mismatched --baseline
+            var (okExit, okErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--baseline", "A", "--split", "validation", "--ai-mode", "mock_smoke", "--out-dir", outDir],
+                new Dictionary<string, string>());
+            Assert.True(okExit == 0, $"Baseline A smoke failed ({okExit}): {okErr}");
+
+            var runDir = Directory.GetDirectories(outDir).Single();
+            using var manifestDoc = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(runDir, "run_manifest.json")));
+            Assert.True(manifestDoc.RootElement.TryGetProperty("datasetLfSha256", out _));
+            Assert.True(manifestDoc.RootElement.TryGetProperty("priorFailedAttemptsFromCheckpoint", out _));
+            Assert.True(manifestDoc.RootElement.TryGetProperty("setupAccounting", out _));
+
+            var (badModeExit, badModeErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--baseline", "A", "--split", "validation", "--ai-mode", "live", "--resume-dir", runDir],
+                new Dictionary<string, string>());
+            Assert.Equal(1, badModeExit);
+            Assert.Contains("RESUME_INTEGRITY_MISMATCH", badModeErr, StringComparison.Ordinal);
+
+            var (badBaseExit, badBaseErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--baseline", "B", "--split", "validation", "--ai-mode", "mock_smoke", "--resume-dir", runDir],
+                new Dictionary<string, string>());
+            Assert.Equal(1, badBaseExit);
+            Assert.Contains("RESUME_INTEGRITY_MISMATCH", badBaseErr, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private static async Task<(int ExitCode, string StdErr)> RunEvalRunnerCliAsync(
+        string runnerDll,
+        string[] cliArgs,
+        Dictionary<string, string> envOverrides)
+    {
+        var psi = new ProcessStartInfo("dotnet")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        psi.ArgumentList.Add(runnerDll);
+        foreach (var a in cliArgs) psi.ArgumentList.Add(a);
+        foreach (var (k, v) in envOverrides) psi.Environment[k] = v;
+
+        using var proc = Process.Start(psi)!;
+        var stdOutTask = proc.StandardOutput.ReadToEndAsync();
+        var stdErrTask = proc.StandardError.ReadToEndAsync();
+        await proc.WaitForExitAsync();
+        _ = await stdOutTask;
+        var stdErr = await stdErrTask;
+        return (proc.ExitCode, stdErr);
     }
 
     private static List<EvalReportItem> VerifyDatasetFiles(string jsonlPath, string cardsPath, string manifestPath, int expectedCount)

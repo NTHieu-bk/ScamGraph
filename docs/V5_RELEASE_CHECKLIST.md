@@ -1,8 +1,8 @@
 # ScamGraph V5 — Release & Gate Checklist (`V5_RELEASE_CHECKLIST.md`)
 
-Updated: `2026-11-29T05:00:00Z` (UTC)  
+Updated: `2026-11-29T10:50:00Z` (UTC)  
 Current Branch: `upgrade/scamgraph-v5`  
-Release Readiness Verdict: **`BLOCKED`** *(M0–M4 và **M1.5 Public HTTPS Staging `https://scamgraph-v5.onrender.com`** đều đạt **`PASS` / `PASS_LIVE`** → Gate **`G1 = PASS`**; chỉ còn **M6 Evaluation/QA** và **M7 Release Packaging** nên Gate **`G7`** tiếp tục giữ **`BLOCKED`**)*
+Release Readiness Verdict: **`BLOCKED`** *(Chủ dự án **chấp thuận có điều kiện** bản public staging `G1 = CONDITIONALLY_ACCEPTED` để khởi động lộ trình **M6 gồm 4 chặng**; **M6 Chặng 1** đã hoàn tất **`PASS_LIVE`**, chờ nghiệm thu Chặng 2–4 để chốt `G1`, `G6`, và giữ **`G7 = BLOCKED`**)*
 
 > Giữ nguyên lịch sử V4 trong [`docs/RELEASE_CHECKLIST.md`](./RELEASE_CHECKLIST.md).
 
@@ -17,7 +17,7 @@ Release Readiness Verdict: **`BLOCKED`** *(M0–M4 và **M1.5 Public HTTPS Stagi
 | **M1.2** | Dependency Security Audit | `PASS` | Commit `385e314`: **0 NuGet vulnerabilities**, `0 Warning(s)`, `npm audit --omit=dev` = **0 runtime vulnerabilities**. |
 | **M1.3** | Live AI Foundation (`AI__Mode=live`, `--live-smoke`, full E2E, Gemini errors) | **`PASS_LIVE`** | `gemini-3.5-flash-lite` + `gemini-embedding-001` (`1536` dims): `live-smoke-20261128-063814.json`, 10-step Docker live E2E, Gemini error contracts & live `404` check. |
 | **M1.4** | Full V4 Live Benchmark (`V2` & `V1`, validation → freeze → held-out test) | **`PASS_LIVE`** | 4 lượt chạy `ALL` hoàn tất `0` lỗi (`$0.00`), đối chứng đầy đủ tại [`docs/V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md). |
-| **M1.5** | Staging HTTPS Deployment (`https://scamgraph-v5.onrender.com`, Neon PG 17 + Render Free + External E2E) | **`PASS_LIVE`** | Deploy `80ca587` trên Render Free + Neon PG 17 (`\$0`); `staging-live-smoke.mjs` (`0` AI) + `external-live-acceptance.mjs` (Protect/RAG/Revoke/Mobile/429) đều đạt tại [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md). |
+| **M1.5** | Staging HTTPS Deployment (`https://scamgraph-v5.onrender.com`, Neon PG 17 + Render Free + External E2E) | **`CONDITIONALLY_ACCEPTED`** | Deploy `80ca587` trên Render Free + Neon PG 17 (`\$0`). Chủ dự án chấp thuận triển khai public staging và mở M6; các tồn đọng M6.0 (phân biệt `PASS/FAIL/BLOCKED_BY_QUOTA/NOT_RUN`, kiểm chứng Discovery cluster & RAG exclusion sau revoke trên public) sẽ đóng tại M6 Chặng 4 ([`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md)). |
 | **M2** | ScamGraph Protect (text-first, mobile-first, feature flags) | **`PASS` / `PASS_LIVE`** | `21/21` unit + `13/13` integration (real PG + `T22`), `9/9` Vitest, `3/3` Playwright E2E, live Docker/Gemini `/protect` smoke. |
 | **M2.1 + M2.1.1** | Consumer UX Redesign & Protect correctness fixes (`b9d4554`) | **`PASS` / `PASS_LIVE`** | Owner phê duyệt thiết kế M2.1; M2.1.1 sửa historical provenance (`active`/`superseded`/`revoked`), draft vs history isolation, failed redaction safety & neutral entity separation; `10/10` Vitest + `3/3` Playwright. |
 | **M3 + M3.1** | Emerging Scam Discovery (`b188f75`) & concurrency hardening (`6830ad9`) | **`PASS` / `PASS_LIVE`** | `25/25` unit + real PostgreSQL lock/reset/reanalysis/replay tests (`0` skipped) + Live Gemini demo; đối chứng tại [`docs/V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md). |
@@ -30,20 +30,19 @@ Release Readiness Verdict: **`BLOCKED`** *(M0–M4 và **M1.5 Public HTTPS Stagi
 | Gate | Scope | Mapping V4 | Trạng thái | Bằng chứng / Blocker hiện tại |
 |---|---|---|---|---|
 | **G0** | M0 Inventory, baseline commands, diff plan | `R0` | `PASS` | Owner phê duyệt (`7e708a5`). |
-| **G1** | M1 Live AI + PostgreSQL + V4 Eval + Staging HTTPS | `R1`, `R2`, `R3`, `R4` | **`PASS` (`PASS_LIVE`)** | **R1, R2, R3: `PASS_LIVE`** (PG 17 + Gemini + V1/V2 benchmark) & **R4: `PASS_LIVE`** (`https://scamgraph-v5.onrender.com` — [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md)). |
+| **G1** | M1 Live AI + PostgreSQL + V4 Eval + Staging HTTPS | `R1`, `R2`, `R3`, `R4` | **`CONDITIONALLY_ACCEPTED`** *(Chờ đóng M6.0 ở Chặng 4)* | **R1, R2, R3: `PASS_LIVE`** (PG 17 + Gemini + V1/V2 benchmark); **R4 (`https://scamgraph-v5.onrender.com`)**: được Chủ dự án chấp thuận có điều kiện (`v5-staging-smoke` PASS, `WS-FA940F` Protect/RAG/Revoke đạt), còn đóng `M6.0` ở Chặng 4 [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md). |
 | **G2** | M2 ScamGraph Protect (text-first) + V4 regression | — | **`PASS`** | Triển khai & kiểm thử hoàn tất; toàn bộ unit, PG integration, Playwright V4/V5 và live Gemini smoke đều đạt. |
 | **G2.1** | M2.1 Consumer UX Redesign + M2.1.1 correctness fixes | — | **`PASS`** | Owner duyệt thiết kế M2.1; hoàn tất M2.1.1 (`b9d4554`). |
 | **G3** | M3 Emerging Scam Discovery + M3.1 PG lock/replay hardening | — | **`PASS`** | M3 (`b188f75`) + M3.1 (`6830ad9`), [`docs/V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md). |
 | **G4** | M4 Fraud Intelligence Workspace dashboard + Analyst layout | — | **`PASS`** | `25/25` unit, `19/19` PG integration, `17/17` Vitest, `5/5` Playwright, Live Gemini Docker demo ([`docs/V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md)). |
 | **G5** | M5 Optional Multimodal Image input | — | `OPTIONAL / NOT_RUN` | Tùy chọn. |
-| **G6** | M6 V5 Evaluation, security, accessibility, E2E | `R3` | `NOT_RUN` | Phụ thuộc M3–M4. |
-| **G7** | M7 Public HTTPS release, clean source ZIP, PDF/Slide/Video, owner sign-off | `R4`, `R5` | `BLOCKED` | Phụ thuộc G1, G3, G4, G6. |
+| **G6** | M6 V5 Evaluation, security, accessibility, E2E | `R3` | `IN_PROGRESS` *(Chặng 1/4: **`PASS_LIVE`**)* | **Chặng 1 PASS_LIVE** (`30/30` unit, `23/23` PG integration, `17/17` Vitest, `5/5` Playwright, 6-op Hybrid `--live-smoke`, 8-report Docker Hybrid E2E); **dừng chờ Owner duyệt Chặng 2** (`140–160` Discovery + `90–100` Prevention + `3×` Stability). |
+| **G7** | M7 Public HTTPS release, clean source ZIP, PDF/Slide/Video, owner sign-off | `R4`, `R5` | `BLOCKED` | Phụ thuộc đóng hoàn toàn G1 (`M6.0`) và G6. |
 
 ---
 
 ## 3. Quyết định Chủ dự án cần chốt bước tiếp theo
 
-- [x] **M1.5E–M1.5H (Public HTTPS Staging — Gate `G1 = PASS`):** Đã deploy `https://scamgraph-v5.onrender.com` trên Render Free + Neon PG 17 (`\$0`), xác minh quota AI Studio (`15 RPM / 250K TPM / 500 RPD`) và nghiệm thu ngoài Internet tại [`docs/V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md).
-- [ ] **Bước tiếp theo ưu tiên (M6 — Evaluation & Demo Readiness):**
-  1. Đánh giá **M3 Discovery** trên tập đa nhóm hành vi + đối chứng, đo thời gian/hiệu quả thao tác chuyên viên có vs không có Discovery.
-  2. Chuẩn hóa **onboarding & dữ liệu mẫu cho Ban Giám Khảo** (tránh trống trải nghiệm lần đầu trên link public) + chuẩn bị **M7 (Slide, Video Demo, `git archive`)**. *(M5 Image chỉ làm nếu còn thời gian sau M6).*
+- [x] **M1.5E–M1.5G (Public HTTPS Staging — `G1 = CONDITIONALLY_ACCEPTED`):** Đã deploy `https://scamgraph-v5.onrender.com` trên Render Free + Neon PG 17 (`\$0`) và mở khóa **M6 Chặng 1**.
+- [x] **M6 Chặng 1 (`PASS_LIVE`):** Xác minh kiến trúc **Hybrid Provider** (`gemini-3.8-flash` qua `AnthropicMessages` + `gemini-embedding-001` với `1,000 ms` pacing), tách pacing & ngân sách Chat/Embedding, cô lập khóa chéo miền, nâng cấp `EvalRunner` + đóng backlog M1.4, và kiểm chứng 6-op `--live-smoke` + 8-báo cáo Docker E2E (`m6-stage1-hybrid-live-smoke.json`, `m6-stage1-local-docker-e2e.sanitized.json`).
+- [ ] **Chờ phê duyệt Chủ dự án trước khi chạy M6 Chặng 2:** Phê duyệt ngân sách request/token/thời gian cho `discovery_v5` (`140–160` báo cáo) + `prevention_v5` (`90–100` mẫu) + `3×` Stability subset trên quota Embedding (`100 RPM / 30K TPM / 1,000 RPD`), tiếp nối Chặng 3 (Judge Onboarding + UI polish `<title>`) và Chặng 4 (M6.0 Public Acceptance Closure + Security/A11y QA).

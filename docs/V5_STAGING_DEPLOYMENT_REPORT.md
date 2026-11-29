@@ -2,7 +2,7 @@
 
 Ngày nghiệm thu: `2026-11-29`  
 URL Công khai HTTPS: **`https://scamgraph-v5.onrender.com`**  
-Trạng thái Gate **`G1`**: **`PASS` / `PASS_LIVE`** *(Vượt qua kiểm tra bảo mật, Docker `512 MB`, Neon PostgreSQL 17 + `pgvector`, external zero-AI smoke và live Gemini E2E qua public HTTPS; Gate `G6 = NOT_RUN`, Gate `G7` tiếp tục giữ `BLOCKED`)*
+Trạng thái Gate **`G1`**: **`CONDITIONALLY_ACCEPTED`** *(Chủ dự án đã chấp thuận bản triển khai public staging Render Free + Neon PostgreSQL 17 + `pgvector` và cho phép triển khai **M6**; các thiếu sót nghiệm thu `M6.0` — gồm phân loại trạng thái `PASS / FAIL / BLOCKED_BY_QUOTA / NOT_RUN` trong `external-live-acceptance.mjs`, kiểm chứng Discovery cluster thực tế, RAG exclusion sau thu hồi tri thức và Context B sạch hạn mức tạo workspace — được giao đóng dứt điểm tại **M6 Chặng 4**. Gate `G6 = IN_PROGRESS`, `G7 = BLOCKED`)*
 
 ---
 
@@ -62,6 +62,8 @@ Thực thi [`scripts/external-live-acceptance.mjs`](../scripts/external-live-acc
 ## 4. Hạn chế Đã Biết & Quy trình Xử lý Khẩn cấp / Rollback
 
 - **Cold start Render Free:** Chưa ép khởi động lại container hay chờ ngủ 15 phút trong phiên nghiệm thu này; ở vận hành thực tế sau 15 phút không có truy cập, request đầu tiên có thể mất ~30–60 giây để Render đánh thức container. Khuyến nghị mở trước `/api/v1/health/ready` `1–2 phút` trước giờ trình bày MoMo Techday.
+- **Phân biệt phạm vi quota qua restart (`M6.1`):** Bộ đếm **logical billable operations** (`global_quota_counters`) được lưu bền vững trong PostgreSQL qua mọi lần container restart/ngủ dậy, trong khi bộ đếm **physical HTTP attempts** (`ProviderAttemptSnapshot`, gồm cả retry) mang tính **cục bộ trong tiến trình (`CounterScopeIsProcessLocal = true`)** và có thể đặt lại khi container restart (nhưng vẫn bị chặn cận trên theo từng lượt logical trong DB). Tại [`render.yaml`](../render.yaml), đã bổ sung sẵn `AI__MinChatSpacingMs=4500` và `AI__MinEmbeddingSpacingMs=1000` (tách riêng pacing Chat `15 RPM` và Embedding `100 RPM`) cho lần deploy kế tiếp.
+- **Tồn đọng M6.0 (đóng ở Chặng 4):** (1) Nâng cấp [`scripts/external-live-acceptance.mjs`](../scripts/external-live-acceptance.mjs) phân biệt rõ `PASS / FAIL / BLOCKED_BY_QUOTA / NOT_RUN` (tránh fallback `-1` khi đụng `429 WORKSPACE_CREATE_RATE_LIMIT`); (2) Bổ sung kiểm thử phân tích biến thể mới **sau khi revoke** trên public staging để chứng minh loại bỏ khỏi RAG context; (3) Đánh giá cụm Discovery và chuẩn bị demo onboarding cho Ban Giám Khảo.
 - **Mức sử dụng tài nguyên đã đo:** Tại container Production local giới hạn `512 MB` + `DOTNET_GCHeapHardLimitPercent=75`, API khởi động sẵn sàng trong `3507 ms` và dùng `65.17 MiB` RAM (`12.73%`).
 - **Quy trình Lockdown & Rollback trên Render Dashboard:**
   1. **Đóng băng AI khẩn cấp (không tắt web):** Đặt `Demo__GlobalDailyRequestLimit=0` trên Render Environment → container restart tự động; mọi endpoint trả `429 GLOBAL_DAILY_BUDGET_EXCEEDED`, `/workspace` & `/discovery/scan` vẫn xem được bình thường với `0` chi phí.

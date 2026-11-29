@@ -29,6 +29,8 @@ public sealed class AiOptions
     public int MaxResponseBytes { get; set; } = 262_144;
     public int MaxRetriesPerCall { get; set; } = 1;
     public int MinRequestSpacingMs { get; set; } = 0;
+    public int MinChatSpacingMs { get; set; } = 0; // 0 = fallback to MinRequestSpacingMs
+    public int MinEmbeddingSpacingMs { get; set; } = 0; // 0 = fallback to MinRequestSpacingMs
     public string PromptVersion { get; set; } = "v4.1";
     public string DescriptorVersion { get; set; } = "desc-v1";
 }
@@ -42,6 +44,8 @@ public sealed class DemoOptions
     public int MaxAnalysesPer10Minutes { get; set; } = 10;
     public int GlobalDailyRequestLimit { get; set; } = 500;
     public int GlobalDailyProviderAttemptLimit { get; set; } = 0; // 0 = unbounded locally; e.g. 180 on staging
+    public int GlobalDailyChatAttemptLimit { get; set; } = 0; // 0 = unbounded unless > 0
+    public int GlobalDailyEmbeddingAttemptLimit { get; set; } = 0; // 0 = unbounded unless > 0
     public int MaxConcurrentInferences { get; set; } = 2;
     public int WorkspaceCreatesPerHourPerIp { get; set; } = 20;
     public bool SeedFixturesOnWorkspaceCreate { get; set; } = false;

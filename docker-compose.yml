@@ -46,14 +46,18 @@ services:
       AI__Mode: ${AI__Mode:-live}
       AI__TopK: ${AI__TopK:-5}
       AI__MinimumSimilarity: ${AI__MinimumSimilarity:-0.65}
-      AI__TimeoutSeconds: ${AI__TimeoutSeconds:-20}
+      AI__TimeoutSeconds: ${AI__TimeoutSeconds:-60}
       AI__MaxRetriesPerCall: ${AI__MaxRetriesPerCall:-1}
       AI__MinRequestSpacingMs: ${AI__MinRequestSpacingMs:-0}
+      AI__MinChatSpacingMs: ${AI__MinChatSpacingMs:-0}
+      AI__MinEmbeddingSpacingMs: ${AI__MinEmbeddingSpacingMs:-1000}
       Demo__WorkspaceTtlHours: ${Demo__WorkspaceTtlHours:-24}
       Demo__MaxReportsPerDay: ${Demo__MaxReportsPerDay:-30}
       Demo__MaxAnalysesPer10Minutes: ${Demo__MaxAnalysesPer10Minutes:-10}
       Demo__GlobalDailyRequestLimit: ${Demo__GlobalDailyRequestLimit:-500}
       Demo__GlobalDailyProviderAttemptLimit: ${Demo__GlobalDailyProviderAttemptLimit:-0}
+      Demo__GlobalDailyChatAttemptLimit: ${Demo__GlobalDailyChatAttemptLimit:-0}
+      Demo__GlobalDailyEmbeddingAttemptLimit: ${Demo__GlobalDailyEmbeddingAttemptLimit:-0}
       Demo__MaxConcurrentInferences: ${Demo__MaxConcurrentInferences:-2}
       Demo__EnableExpiredWorkspaceCleanup: ${Demo__EnableExpiredWorkspaceCleanup:-true}
       Security__EntityHmacSecret: ${Security__EntityHmacSecret:-}

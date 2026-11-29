@@ -1,7 +1,11 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using ScamGraph.Api.Contracts;
+using ScamGraph.Api.Features.Reports;
 using ScamGraph.Api.Infrastructure.Ai;
 using ScamGraph.Api.Infrastructure.Configuration;
 using ScamGraph.Api.Infrastructure.Security;
@@ -335,6 +339,245 @@ public sealed class AiAdapterContractTests
         var truncEx = await Assert.ThrowsAsync<ApiProblemException>(() => truncClient.ExtractAsync("test", CancellationToken.None));
         Assert.Equal(503, truncEx.StatusCode);
         Assert.Equal("AI_TRUNCATED_OUTPUT", truncEx.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CrossOriginEmbedding_WithoutDedicatedKey_BlocksBeforeHttp_And_NeverLeaksKeysInErrors()
+    {
+        var httpCalls = 0;
+        var handler = new DelegateHandler((_, _) =>
+        {
+            httpCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        });
+
+        const string secretChatKey = "placeholder-chat-key-01";
+        var missingEmbKeyClient = new OpenAiProviderClient(
+            new HttpClient(handler),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = secretChatKey,
+                EmbeddingBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                EmbeddingApiKey = string.Empty,
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var credEx = await Assert.ThrowsAsync<ApiProblemException>(() => missingEmbKeyClient.EmbedAsync("desc", CancellationToken.None));
+        Assert.Equal(503, credEx.StatusCode);
+        Assert.Equal("AI_CREDENTIAL_MISSING", credEx.ErrorCode);
+        Assert.Equal(0, httpCalls);
+
+        // With dedicated keys, verify 403 upstream does not retry and never exposes keys in exception text
+        const string secretEmbKey = "placeholder-embed-key-02";
+        var seenHeaders = new List<(string Url, string? Auth, string? XApiKey)>();
+        var client403 = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler((req, _) =>
+            {
+                seenHeaders.Add((
+                    req.RequestUri!.ToString(),
+                    req.Headers.Authorization?.ToString(),
+                    req.Headers.TryGetValues("x-api-key", out var xk) ? xk.FirstOrDefault() : null));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            })),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = secretChatKey,
+                EmbeddingBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                EmbeddingApiKey = secretEmbKey,
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                MaxRetriesPerCall = 1,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var chat403 = await Assert.ThrowsAsync<ApiProblemException>(() => client403.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal("AI_UPSTREAM_403", chat403.ErrorCode);
+        Assert.DoesNotContain(secretChatKey, chat403.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(secretEmbKey, chat403.ToString(), StringComparison.Ordinal);
+
+        var emb403 = await Assert.ThrowsAsync<ApiProblemException>(() => client403.EmbedAsync("desc", CancellationToken.None));
+        Assert.Equal("AI_UPSTREAM_403", emb403.ErrorCode);
+        Assert.DoesNotContain(secretChatKey, emb403.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(secretEmbKey, emb403.ToString(), StringComparison.Ordinal);
+
+        Assert.Equal(2, seenHeaders.Count);
+        Assert.Equal("https://gateway.example.invalid/v1/messages", seenHeaders[0].Url);
+        Assert.Equal(secretChatKey, seenHeaders[0].XApiKey);
+        Assert.Null(seenHeaders[0].Auth);
+
+        Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai/embeddings", seenHeaders[1].Url);
+        Assert.Equal($"Bearer {secretEmbKey}", seenHeaders[1].Auth);
+        Assert.Null(seenHeaders[1].XApiKey);
+    }
+
+    [Fact]
+    public async Task AnthropicMessages_FailureModes_And_UngroundedQuoteStripping_AreHandledDeterministically()
+    {
+        // 1. stop_reason = refusal -> 422 AI_SAFETY_REFUSAL without retry
+        var refusalCalls = 0;
+        var refusalClient = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler((_, _) =>
+            {
+                refusalCalls++;
+                return Task.FromResult(JsonOk("""
+                    { "id": "msg_ref", "model": "gemini-3.8-flash", "stop_reason": "refusal", "content": [] }
+                    """));
+            })),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = "chat-key",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                MaxRetriesPerCall = 1,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var refEx = await Assert.ThrowsAsync<ApiProblemException>(() => refusalClient.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal(422, refEx.StatusCode);
+        Assert.Equal("AI_SAFETY_REFUSAL", refEx.ErrorCode);
+        Assert.Equal(1, refusalCalls);
+
+        // 2. HTTP 429 -> bounded retry (1 + MaxRetriesPerCall) then AI_UPSTREAM_429
+        var calls429 = 0;
+        var client429 = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler((_, _) =>
+            {
+                calls429++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+            })),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = "chat-key",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                MaxRetriesPerCall = 1,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var ex429 = await Assert.ThrowsAsync<ApiProblemException>(() => client429.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal("AI_UPSTREAM_429", ex429.ErrorCode);
+        Assert.Equal(2, calls429);
+
+        // 3. Timeout -> AI_PROVIDER_TIMEOUT
+        var timeoutClient = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler(async (_, ct) =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                return JsonOk("{}");
+            })),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = "chat-key",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                TimeoutSeconds = 1,
+                MaxRetriesPerCall = 0,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var timeoutEx = await Assert.ThrowsAsync<ApiProblemException>(() => timeoutClient.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal("AI_PROVIDER_TIMEOUT", timeoutEx.ErrorCode);
+
+        // 4. Malformed tool schema (missing required fields) -> AI_INVALID_SCHEMA
+        var badSchemaClient = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler((_, _) => Task.FromResult(JsonOk("""
+                {
+                  "id": "msg_bad",
+                  "model": "gemini-3.8-flash",
+                  "stop_reason": "tool_use",
+                  "content": [{ "type": "tool_use", "name": "scamgraph_extraction_v1", "input": { "schemaVersion": "1" } }]
+                }
+                """)))),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = "chat-key",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var badSchemaEx = await Assert.ThrowsAsync<ApiProblemException>(() => badSchemaClient.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal("AI_INVALID_SCHEMA", badSchemaEx.ErrorCode);
+
+        // 5. Grounding strips fabricated quotes while keeping verbatim substring quotes
+        const string reportText = "Tai khoan DEMO_ACC_01 yeu cau nop phi xac minh ngay.";
+        var payload = new ExtractionAiPayload(
+            "1", "refund_related", "NV", "nop phi", ["Yeu cau nop phi"],
+            [
+                new RawIndicatorCandidate("advance_fee", "nop phi xac minh"),
+                new RawIndicatorCandidate("fabricated", "chuoi nay khong co trong bao cao")
+            ],
+            [], []);
+        var grounded = ReportAnalysisWorkflowService.ValidateAndGroundExtraction(reportText, payload);
+        Assert.Single(grounded.Indicators);
+        Assert.Equal("nop phi xac minh", grounded.Indicators[0].Quote);
+    }
+
+    [Fact]
+    public async Task QuotaGuard_SeparatesChatAndEmbeddingSpacing_And_PerChannelDailyAttemptLimits()
+    {
+        var guard = new QuotaAndConcurrencyGuard(Options.Create(new DemoOptions
+        {
+            GlobalDailyRequestLimit = 100,
+            GlobalDailyProviderAttemptLimit = 10,
+            GlobalDailyChatAttemptLimit = 0,
+            GlobalDailyEmbeddingAttemptLimit = 2,
+            MaxConcurrentInferences = 2
+        }));
+
+        // First embedding pacing establishes baseline; immediate Chat call (0ms spacing) is NOT delayed; second Embedding call waits ~120ms
+        await guard.EnforceProviderSpacingAsync(isEmbedding: true, minSpacingMs: 120, CancellationToken.None);
+
+        var chatSw = Stopwatch.StartNew();
+        await guard.EnforceProviderSpacingAsync(isEmbedding: false, minSpacingMs: 0, CancellationToken.None);
+        chatSw.Stop();
+        Assert.True(chatSw.ElapsedMilliseconds < 60, $"Chat call was unexpectedly delayed by embedding spacing ({chatSw.ElapsedMilliseconds}ms)");
+
+        var embSw = Stopwatch.StartNew();
+        await guard.EnforceProviderSpacingAsync(isEmbedding: true, minSpacingMs: 120, CancellationToken.None);
+        embSw.Stop();
+        Assert.True(embSw.ElapsedMilliseconds >= 90, $"Second embedding call did not honor spacing ({embSw.ElapsedMilliseconds}ms)");
+
+        // Per-channel daily attempt cap blocks 3rd embedding attempt while Chat remains allowed
+        guard.RecordAndCheckProviderAttempt(isEmbedding: true, isRetry: false);
+        guard.RecordAndCheckProviderAttempt(isEmbedding: true, isRetry: false);
+        var embLimitEx = Assert.Throws<ApiProblemException>(() => guard.RecordAndCheckProviderAttempt(isEmbedding: true, isRetry: false));
+        Assert.Equal(StatusCodes.Status429TooManyRequests, embLimitEx.StatusCode);
+        Assert.Equal("GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED", embLimitEx.ErrorCode);
+
+        // Chat attempts are still permitted (cap = 0 means unbounded per-channel up to GlobalDailyProviderAttemptLimit=10)
+        guard.RecordAndCheckProviderAttempt(isEmbedding: false, isRetry: false);
+        var snap = guard.GetProviderAttemptSnapshot();
+        Assert.Equal(2, snap.EmbeddingCalls);
+        Assert.Equal(1, snap.ChatCalls);
+        Assert.Equal(2, snap.DailyEmbeddingAttemptLimit);
+        Assert.True(snap.CounterScopeIsProcessLocal);
     }
 
     private static HttpResponseMessage JsonOk(string json) => new(HttpStatusCode.OK)

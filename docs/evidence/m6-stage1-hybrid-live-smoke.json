@@ -1,0 +1,97 @@
+{
+  "timestampUtc": "2026-11-29T10:37:45.2932906+00:00",
+  "status": "PASS_LIVE",
+  "provider": "OpenAI",
+  "chatProtocol": "AnthropicMessages",
+  "chatBaseUrl": "https://1gw.gwai.cloud/v1",
+  "embeddingBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "configuredChatModel": "gemini-3.8-flash",
+  "configuredEmbeddingModel": "gemini-embedding-001",
+  "embeddingDimension": 1536,
+  "modelIdentityUnverifiedViaGateway": true,
+  "throttling": {
+    "chatDelayMs": 0,
+    "embedDelayMs": 1000,
+    "maxRetries": 1,
+    "timeoutSeconds": 60
+  },
+  "summary": {
+    "operationsCount": 6,
+    "totalChatHttpCalls": 4,
+    "totalChatRetries": 0,
+    "totalEmbedHttpCalls": 2,
+    "totalEmbedRetries": 0,
+    "totalPromptTokens": 26073,
+    "totalCompletionTokens": 16026,
+    "embeddingUsageStatus": "not_reported",
+    "totalEmbeddingTokens": 0
+  },
+  "operations": [
+    {
+      "operation": "extract",
+      "model": "gemini-3.8-flash",
+      "latencyMs": 7499,
+      "promptTokens": 1884,
+      "completionTokens": 2184,
+      "rawIndicators": 4,
+      "groundedIndicators": 4,
+      "httpCalls": 1,
+      "retries": 0
+    },
+    {
+      "operation": "report_embed",
+      "model": "gemini-embedding-001",
+      "latencyMs": 725,
+      "promptTokens": null,
+      "dimension": 1536,
+      "l2Norm": 0.700135,
+      "httpCalls": 1,
+      "retries": 0
+    },
+    {
+      "operation": "assess_no_rag",
+      "model": "gemini-3.8-flash",
+      "latencyMs": 11829,
+      "promptTokens": 5274,
+      "completionTokens": 3120,
+      "riskLevel": "suspicious",
+      "groundedIndicators": 4,
+      "citedCount": 0,
+      "httpCalls": 1,
+      "retries": 0
+    },
+    {
+      "operation": "pattern_draft",
+      "model": "gemini-3.8-flash",
+      "latencyMs": 17384,
+      "promptTokens": 5250,
+      "completionTokens": 5484,
+      "sourceRefsCount": 1,
+      "exclusionConditionsCount": 3,
+      "httpCalls": 1,
+      "retries": 0
+    },
+    {
+      "operation": "approval_embed",
+      "model": "gemini-embedding-001",
+      "latencyMs": 625,
+      "promptTokens": null,
+      "dimension": 1536,
+      "l2Norm": 0.698738,
+      "httpCalls": 1,
+      "retries": 0
+    },
+    {
+      "operation": "assess_with_rag",
+      "model": "gemini-3.8-flash",
+      "latencyMs": 9040,
+      "promptTokens": 13665,
+      "completionTokens": 5238,
+      "riskLevel": "suspicious",
+      "groundedIndicators": 4,
+      "citedCount": 1,
+      "httpCalls": 1,
+      "retries": 0
+    }
+  ]
+}

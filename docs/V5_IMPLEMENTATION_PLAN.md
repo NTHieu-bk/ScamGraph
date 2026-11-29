@@ -32,13 +32,13 @@ Baseline Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (branch `main`, sync
 | Milestone | Phạm vi | Phụ thuộc | Gate | Trạng thái |
 |---|---|---|---|---|
 | **M0** | Audit repo, đồng bộ spec, chạy baseline offline, ghi blockers | — | **G0** | `PASS` (Owner phê duyệt `7e708a5`) |
-| **M1** | Live Gemini Free Tier + PostgreSQL 17 `pgvector` + V4 Eval live + Staging HTTPS | M0 | **G1** | **`PASS` / `PASS_LIVE`** (`M1.0`–`M1.5` hoàn tất trên `https://scamgraph-v5.onrender.com`; chi tiết tại [`V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md)) |
+| **M1** | Live Gemini Free Tier + PostgreSQL 17 `pgvector` + V4 Eval live + Staging HTTPS | M0 | **G1** | **`CONDITIONALLY_ACCEPTED`** *(M1.0–M1.4 `PASS_LIVE`; M1.5 công khai tại `https://scamgraph-v5.onrender.com` được Chủ dự án chấp thuận có điều kiện, đóng tồn đọng M6.0 ở Chặng 4 [`V5_STAGING_DEPLOYMENT_REPORT.md`](./V5_STAGING_DEPLOYMENT_REPORT.md))* |
 | **M2** | **ScamGraph Protect** (text-first mobile UI, feature flags, tái sử dụng API V4) | M0 *(Owner phê duyệt chạy trước M1.5)* | **G2** | **`PASS` / `PASS_LIVE`** (đã hoàn tất chức năng & xác minh unit, PG integration, Playwright V4+V5, và live Gemini smoke) |
 | **M2.1** | **ScamGraph Protect — Consumer UX Redesign + M2.1.1 Fixes** (layout & theme tím `#6D28D9` tách biệt, 3-state `Input→Analyzing→Result`, Việt hóa chỉ dấu, History drawer, Demo menu, fix provenance/draft-redaction/entity separation) | M2 | **G2.1** | **`PASS` / `PASS_LIVE`** (Owner duyệt thiết kế & gộp commit M2.1.1 `b9d4554`) |
 | **M3** | **Emerging Scam Discovery** (`complete-link-v1` clustering, `AddDiscoveryCandidates` migration, atomic draft linking, `/discovery` Analyst UI + M3.1 concurrency hardening `6830ad9`) | M2.1 | **G3** | **`PASS` / `PASS_LIVE`** (`25/25` unit, `17/17` PG integration tại `6830ad9`, `14/14` Vitest, `4/4` Playwright E2E, Live Gemini demo [`V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md)) |
 | **M4** | **Fraud Intelligence Workspace** (`/workspace` dashboard 100% SQL + Analyst Sidebar/Drawer redesign + M1.5 hosting proposal) | M3 | **G4** | **`PASS` / `PASS_LIVE`** (`25/25` unit, `19/19` PG integration, `17/17` Vitest, `5/5` Playwright V4+V5 E2E, Live Gemini Docker [`V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md)) |
 | **M5** | **Multimodal Screenshot Input** (tùy chọn, feature-flagged, 2 MiB endpoint cap) | M2 (sau M3/M4) | **G5** | `OPTIONAL / NOT_RUN` |
-| **M6** | Evaluation (frozen config + V5 tasks), security/privacy/a11y, E2E | M2–M4 (+M5 nếu bật) | **G6** | `NOT_RUN` (kèm backlog 5 mục benchmark tại [`V5_BENCHMARK_REPORT.md`](./V5_BENCHMARK_REPORT.md)) |
+| **M6** | Evaluation (Hybrid AI, Discovery/Prevention V5, stability), Judge Onboarding, Security/A11y/Public Closure | M2–M4 (+M5 nếu bật) | **G6** | **`IN_PROGRESS`** *(Chặng 1/4 **`PASS_LIVE`** — Hybrid Provider + Pacing + EvalRunner/M1.4 backlog + Live Docker E2E; chờ duyệt Chặng 2)* |
 | **M7** | Final public HTTPS release, clean `git archive`, PDF/Slide/Video | G1, G2, G3, G4, G6 | **G7** | `BLOCKED` |
 
 ---
@@ -66,6 +66,9 @@ Baseline Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (branch `main`, sync
 ---
 
 ## 4. Trạng thái Quyết định Chủ dự án (`2026-11-29`)
-1. **Nhánh Git & Hạ tầng Public HTTPS (`M1.5`):** Nhánh `upgrade/scamgraph-v5` đã triển khai công khai `\$0` tại **`https://scamgraph-v5.onrender.com`** (**Render Free Docker Web + Neon Free PostgreSQL 17 `pgvector` + Gemini Free Tier `15 RPM / 250K TPM / 500 RPD`**).
-2. **Các Gate Đã Đạt:** **`G0 = PASS`**, **`G1 = PASS`**, **`G2 = PASS`**, **`G2.1 = PASS`**, **`G3 = PASS`**, **`G4 = PASS`**. Gate **`G6 = NOT_RUN`** và **`G7`** vẫn giữ **`BLOCKED`** cho đến khi hoàn tất đánh giá **M6** và chuẩn bị hồ sơ/slide/video **M7**.
-3. **Bước tiếp theo ưu tiên:** Theo định hướng sản phẩm MoMo Techday (tạm hoãn M5 nếu không cần thiết), tập trung **M6** (*Discovery evaluation với nhiều nhóm hành vi, đo thời gian chuyên viên có/không Discovery, dữ liệu mẫu & onboarding cho Ban Giám Khảo*), sau đó chốt **M7**.
+1. **Nhánh Git & Hạ tầng Public HTTPS (`M1.5`):** Nhánh `upgrade/scamgraph-v5` đã triển khai công khai `\$0` tại **`https://scamgraph-v5.onrender.com`** (**Render Free Docker Web + Neon Free PostgreSQL 17 `pgvector` + Gemini Free Tier `15 RPM / 250K TPM / 500 RPD`**) và được Chủ dự án **chấp thuận có điều kiện (`G1 = CONDITIONALLY_ACCEPTED`)**, phần kiểm chứng public bổ sung sẽ đóng trong M6 Chặng 4.
+2. **Lộ trình M6 gồm 4 chặng đã được phê duyệt:**
+   - **Chặng 1 (`PASS_LIVE` — đã hoàn tất):** Xác minh Hybrid Provider (`gemini-3.8-flash` `AnthropicMessages` + `gemini-embedding-001` với `1,000 ms` pacing trên quota `100 RPM / 30K TPM / 1,000 RPD`), tách pacing & ngân sách Chat/Embedding, cô lập khóa chéo miền, nâng cấp `EvalRunner` + đóng backlog M1.4, full Local Docker Live E2E (`m6-stage1-local-docker-e2e.sanitized.json`).
+   - **Chặng 2 (Chờ Owner review Chặng 1):** Tập Discovery (`140–160` báo cáo) + Prevention (`90–100` mẫu) + Stability `3×` trên tập con.
+   - **Chặng 3:** Guided Demo Onboarding cho Ban Giám Khảo (0 AI calls khi nạp kịch bản mẫu) + chuẩn hóa `<title>`/metadata UI.
+   - **Chặng 4:** Final Security & A11y QA + đóng M6.0 trên `https://scamgraph-v5.onrender.com` để chốt `G1` & `G6`.

@@ -1,0 +1,292 @@
+{
+  "baseUrl": "http://127.0.0.1:8088",
+  "executedAtUtc": "2026-11-29T10:43:53.828Z",
+  "health": {
+    "liveStatus": 200,
+    "readyStatus": 200
+  },
+  "workspaceDisplayId": "WS-B57AB3",
+  "session": {
+    "workspaceDisplayId": "WS-B57AB3",
+    "role": "reporter",
+    "aiMode": "live",
+    "features": {
+      "protectEnabled": true,
+      "discoveryEnabled": true,
+      "dashboardEnabled": true,
+      "imageInputEnabled": false
+    }
+  },
+  "protectInitial": {
+    "reportId": "9bf96d80-731c-4887-8d4d-1c60c69a1666",
+    "status": "analyzed",
+    "riskLevel": "suspicious",
+    "rawPhoneMasked": true,
+    "rawDemoAccPreserved": true,
+    "indicatorCount": 3,
+    "allGrounded": true,
+    "leakedKeys": []
+  },
+  "sixReportCohort": [
+    {
+      "label": "task_scam_1",
+      "reportId": "9bf96d80-731c-4887-8d4d-1c60c69a1666",
+      "status": "analyzed",
+      "riskLevel": "suspicious",
+      "suspectedType": "job_related",
+      "indicatorCount": 3,
+      "allGrounded": true,
+      "knowledgeStatus": "no_match"
+    },
+    {
+      "label": "task_scam_2",
+      "reportId": "db3ade90-4cca-4cd3-9b05-c0355c0abeac",
+      "status": "analyzed",
+      "riskLevel": "suspicious",
+      "suspectedType": "job_related",
+      "indicatorCount": 3,
+      "allGrounded": true,
+      "knowledgeStatus": "no_match"
+    },
+    {
+      "label": "task_scam_3",
+      "reportId": "59415aa8-20b8-4177-9c98-dbbeb5d6384a",
+      "status": "analyzed",
+      "riskLevel": "suspicious",
+      "suspectedType": "job_related",
+      "indicatorCount": 2,
+      "allGrounded": true,
+      "knowledgeStatus": "no_match"
+    },
+    {
+      "label": "benign_hard_negative",
+      "reportId": "50685c09-d55f-47c3-9a2a-77c6c451aaab",
+      "status": "analyzed",
+      "riskLevel": "no_clear_indicators",
+      "suspectedType": "unknown",
+      "indicatorCount": 2,
+      "allGrounded": true,
+      "knowledgeStatus": "no_match"
+    },
+    {
+      "label": "insufficient_info",
+      "reportId": "23dadb68-fff7-4317-9de5-f791377894f4",
+      "status": "analyzed",
+      "riskLevel": "insufficient_information",
+      "suspectedType": "unknown",
+      "indicatorCount": 0,
+      "allGrounded": true,
+      "knowledgeStatus": "no_match"
+    },
+    {
+      "label": "delivery_scam_control",
+      "reportId": "0df69c4e-941c-428b-8f74-79cf4aca93ba",
+      "status": "analyzed",
+      "riskLevel": "suspicious",
+      "suspectedType": "impersonation",
+      "indicatorCount": 3,
+      "allGrounded": true,
+      "knowledgeStatus": "no_match"
+    }
+  ],
+  "discovery": {
+    "scanElapsedMs": 265,
+    "totalCandidates": 1,
+    "firstCandidate": {
+      "candidateId": "3bd9e57b-e539-43bb-af3f-f74042d97ac6",
+      "status": "pending_review",
+      "memberCount": 3,
+      "cohesion": 0.8469631082050065,
+      "meanSimilarity": 0.8682956816698799,
+      "coverageStatus": "no_active_cards",
+      "memberReportIds": [
+        "db3ade90-4cca-4cd3-9b05-c0355c0abeac",
+        "59415aa8-20b8-4177-9c98-dbbeb5d6384a",
+        "9bf96d80-731c-4887-8d4d-1c60c69a1666"
+      ]
+    },
+    "controlMergedIntoCluster": false
+  },
+  "workspaceBeforeApprove": {
+    "period": {
+      "totalReports": 6,
+      "analyzedReports": 6,
+      "suspiciousReports": 4,
+      "insufficientInformationReports": 1,
+      "noClearIndicatorsReports": 1,
+      "unknownAssessmentReports": 0,
+      "pendingReports": 0,
+      "analyzingReports": 0,
+      "failedReports": 0
+    },
+    "knowledge": {
+      "activeCards": 0,
+      "draftVersions": 1
+    },
+    "queues": {
+      "pendingReports": 0,
+      "failedReports": 0,
+      "evidenceCandidates": 0,
+      "draftVersions": 1,
+      "discoveryPending": 0,
+      "discoveryStaleExcluded": 0
+    }
+  },
+  "patternLifecycle": {
+    "draftOrigin": "discovery_candidate",
+    "approved": true,
+    "revoked": true,
+    "activeCardsAfterRevoke": 0
+  },
+  "preRevokeVariant": {
+    "reportId": "0d5c94d0-d6a1-464f-a019-46a00ae4457c",
+    "riskLevel": "suspicious",
+    "knowledgeStatus": "matched",
+    "citations": [
+      {
+        "patternCode": "PAT-001",
+        "versionNo": 1,
+        "cardCurrentStatus": "active"
+      }
+    ]
+  },
+  "historicalAfterRevoke": {
+    "reportId": "0d5c94d0-d6a1-464f-a019-46a00ae4457c",
+    "knowledgeStatus": "matched",
+    "citations": [
+      {
+        "patternCode": "PAT-001",
+        "versionNo": 1,
+        "cardCurrentStatus": "revoked"
+      }
+    ],
+    "leakedKeys": []
+  },
+  "postRevokeVariant": {
+    "reportId": "05407bb3-fc69-4824-ae6c-bb78424f1e21",
+    "riskLevel": "suspicious",
+    "knowledgeStatus": "no_match",
+    "citationsCount": 0,
+    "allGrounded": true,
+    "leakedKeys": []
+  },
+  "screenshots": [
+    "docs/screenshots/v5-m6-stage1/01-m6-protect-scam1.png",
+    "docs/screenshots/v5-m6-stage1/02-m6-discovery-scan.png",
+    "docs/screenshots/v5-m6-stage1/03-m6-workspace-draft.png",
+    "docs/screenshots/v5-m6-stage1/04-m6-pattern-approved.png",
+    "docs/screenshots/v5-m6-stage1/05-m6-protect-rag-matched.png",
+    "docs/screenshots/v5-m6-stage1/06-m6-protect-post-revoke-excluded.png"
+  ],
+  "errors": [],
+  "telemetrySummary": {
+    "analysesCount": 8,
+    "p50EndToEndAnalysisMs": 25446,
+    "p95EndToEndAnalysisMs": 28421,
+    "minAnalysisMs": 21406,
+    "maxAnalysisMs": 28421,
+    "totalReportPromptTokens": 66591,
+    "totalReportCompletionTokens": 54111,
+    "meanReportPromptTokens": 8323.9,
+    "meanReportCompletionTokens": 6763.9,
+    "estimatedChatCalls": 17,
+    "estimatedEmbeddingCalls": 9,
+    "structuredOutputFailures": 0,
+    "structuredOutputFailureRate": 0.0,
+    "providerRetryCount": 0,
+    "providerErrorWarningHits": 0,
+    "patternVersions": [
+      "1|revoked|t"
+    ],
+    "perReportAnalyses": [
+      {
+        "reportId": "9bf96d80-731c-4887-8d4d-1c60c69a1666",
+        "status": "analyzed",
+        "riskLevel": "suspicious",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 7911,
+        "completionTokens": 6369,
+        "durationMs": 24761
+      },
+      {
+        "reportId": "db3ade90-4cca-4cd3-9b05-c0355c0abeac",
+        "status": "analyzed",
+        "riskLevel": "suspicious",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 7572,
+        "completionTokens": 5667,
+        "durationMs": 21406
+      },
+      {
+        "reportId": "59415aa8-20b8-4177-9c98-dbbeb5d6384a",
+        "status": "analyzed",
+        "riskLevel": "suspicious",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 6747,
+        "completionTokens": 7044,
+        "durationMs": 26131
+      },
+      {
+        "reportId": "50685c09-d55f-47c3-9a2a-77c6c451aaab",
+        "status": "analyzed",
+        "riskLevel": "no_clear_indicators",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 7503,
+        "completionTokens": 8271,
+        "durationMs": 28421
+      },
+      {
+        "reportId": "23dadb68-fff7-4317-9de5-f791377894f4",
+        "status": "analyzed",
+        "riskLevel": "insufficient_information",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 5991,
+        "completionTokens": 6105,
+        "durationMs": 22319
+      },
+      {
+        "reportId": "0df69c4e-941c-428b-8f74-79cf4aca93ba",
+        "status": "analyzed",
+        "riskLevel": "suspicious",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 6879,
+        "completionTokens": 5322,
+        "durationMs": 22582
+      },
+      {
+        "reportId": "0d5c94d0-d6a1-464f-a019-46a00ae4457c",
+        "status": "analyzed",
+        "riskLevel": "suspicious",
+        "retrievalStatus": "matched",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 16098,
+        "completionTokens": 7731,
+        "durationMs": 26614
+      },
+      {
+        "reportId": "05407bb3-fc69-4824-ae6c-bb78424f1e21",
+        "status": "analyzed",
+        "riskLevel": "suspicious",
+        "retrievalStatus": "no_match",
+        "llmModel": "gemini-3.8-flash",
+        "embeddingModel": "gemini-embedding-001",
+        "promptTokens": 7890,
+        "completionTokens": 7602,
+        "durationMs": 28089
+      }
+    ]
+  }
+}

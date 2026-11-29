@@ -46,6 +46,10 @@ services:
         value: "1"
       - key: AI__MinRequestSpacingMs
         value: "0"
+      - key: AI__MinChatSpacingMs
+        value: "4500"
+      - key: AI__MinEmbeddingSpacingMs
+        value: "1000"
       - key: Security__EntityHmacSecret
         sync: false
       - key: Security__RequireSecureCookies
