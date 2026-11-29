@@ -13,11 +13,15 @@ public sealed class AiOptions
 {
     public const string SectionName = "AI";
     public string Provider { get; set; } = "OpenAI";
+    public string ChatProtocol { get; set; } = "OpenAiChatCompletions"; // OpenAiChatCompletions | AnthropicMessages
     public string BaseUrl { get; set; } = "https://api.openai.com/v1";
     public string ApiKey { get; set; } = string.Empty;
+    public string EmbeddingBaseUrl { get; set; } = string.Empty; // optional override; falls back to BaseUrl
+    public string EmbeddingApiKey { get; set; } = string.Empty; // optional override; falls back to ApiKey
     public string ChatModel { get; set; } = "gpt-4o-mini";
     public string EmbeddingModel { get; set; } = "text-embedding-3-small";
     public int EmbeddingDimension { get; set; } = 1536;
+    public int AnthropicMaxTokens { get; set; } = 4096;
     public string Mode { get; set; } = "live"; // live | mock (mock strictly allowed in Testing/Development only)
     public int TopK { get; set; } = 5;
     public double MinimumSimilarity { get; set; } = 0.65;

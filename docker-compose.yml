@@ -34,11 +34,15 @@ services:
       Database__Provider: Postgres
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=scamgraph;Username=app;Password=${POSTGRES_PASSWORD:-scamgraph_local_dev_only}
       AI__Provider: ${AI__Provider:-OpenAI}
+      AI__ChatProtocol: ${AI__ChatProtocol:-OpenAiChatCompletions}
       AI__BaseUrl: ${AI__BaseUrl:-https://generativelanguage.googleapis.com/v1beta/openai/}
       AI__ApiKey: ${AI__ApiKey:-}
+      AI__EmbeddingBaseUrl: ${AI__EmbeddingBaseUrl:-}
+      AI__EmbeddingApiKey: ${AI__EmbeddingApiKey:-}
       AI__ChatModel: ${AI__ChatModel:-gemini-3.5-flash-lite}
       AI__EmbeddingModel: ${AI__EmbeddingModel:-gemini-embedding-001}
       AI__EmbeddingDimension: ${AI__EmbeddingDimension:-1536}
+      AI__AnthropicMaxTokens: ${AI__AnthropicMaxTokens:-4096}
       AI__Mode: ${AI__Mode:-live}
       AI__TopK: ${AI__TopK:-5}
       AI__MinimumSimilarity: ${AI__MinimumSimilarity:-0.65}

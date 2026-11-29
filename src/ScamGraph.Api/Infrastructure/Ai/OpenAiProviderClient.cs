@@ -96,7 +96,13 @@ public sealed class OpenAiProviderClient(
             ["dimensions"] = _opts.EmbeddingDimension
         };
 
-        using var doc = await PostJsonWithBoundedRetryAsync("embeddings", body, ct);
+        using var doc = await PostJsonWithBoundedRetryAsync(
+            "embeddings",
+            body,
+            ct,
+            overrideBaseUrl: ResolveEmbeddingBaseUrl(),
+            overrideApiKey: ResolveEmbeddingApiKey(),
+            useAnthropicHeaders: false);
         sw.Stop();
 
         var root = doc.RootElement;
@@ -477,6 +483,16 @@ public sealed class OpenAiProviderClient(
     private static ApiProblemException InvalidSchema(string detail)
         => new(StatusCodes.Status503ServiceUnavailable, "AI_INVALID_SCHEMA", "Đầu ra AI vi phạm schema hợp đồng", detail);
 
+    private bool IsAnthropicMessagesProtocol() =>
+        string.Equals(_opts.ChatProtocol, "AnthropicMessages", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(_opts.Provider, "Anthropic", StringComparison.OrdinalIgnoreCase);
+
+    private string ResolveEmbeddingBaseUrl() =>
+        !string.IsNullOrWhiteSpace(_opts.EmbeddingBaseUrl) ? _opts.EmbeddingBaseUrl : _opts.BaseUrl;
+
+    private string ResolveEmbeddingApiKey() =>
+        !string.IsNullOrWhiteSpace(_opts.EmbeddingApiKey) ? _opts.EmbeddingApiKey : _opts.ApiKey;
+
     private async Task<(string ContentJson, string Model, int? PromptTokens, int? CompletionTokens)> CallStructuredChatAsync(
         string schemaName,
         JsonNode schema,
@@ -484,6 +500,11 @@ public sealed class OpenAiProviderClient(
         string userContent,
         CancellationToken ct)
     {
+        if (IsAnthropicMessagesProtocol())
+        {
+            return await CallAnthropicStructuredChatAsync(schemaName, schema, systemPrompt, userContent, ct);
+        }
+
         var body = new JsonObject
         {
             ["model"] = _opts.ChatModel,
@@ -570,10 +591,149 @@ public sealed class OpenAiProviderClient(
         return (content, model, promptTok, compTok);
     }
 
-    private async Task<JsonDocument> PostJsonWithBoundedRetryAsync(string relativePath, JsonNode payload, CancellationToken ct)
+    private async Task<(string ContentJson, string Model, int? PromptTokens, int? CompletionTokens)> CallAnthropicStructuredChatAsync(
+        string schemaName,
+        JsonNode schema,
+        string systemPrompt,
+        string userContent,
+        CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = _opts.ChatModel,
+            ["max_tokens"] = Math.Clamp(_opts.AnthropicMaxTokens, 512, 8192),
+            ["system"] = $"{systemPrompt}\n\nYou MUST return your final structured output strictly by invoking the tool '{schemaName}'.",
+            ["messages"] = new JsonArray
+            {
+                new JsonObject { ["role"] = "user", ["content"] = userContent }
+            },
+            ["tools"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["name"] = schemaName,
+                    ["description"] = "Return structured JSON matching the required ScamGraph contract schema.",
+                    ["input_schema"] = schema.DeepClone()
+                }
+            },
+            ["tool_choice"] = new JsonObject
+            {
+                ["type"] = "tool",
+                ["name"] = schemaName
+            }
+        };
+
+        using var doc = await PostJsonWithBoundedRetryAsync("messages", body, ct, useAnthropicHeaders: true);
+        var root = doc.RootElement;
+        var model = root.TryGetProperty("model", out var mProp) ? mProp.GetString() ?? _opts.ChatModel : _opts.ChatModel;
+
+        int? promptTok = null;
+        int? compTok = null;
+        if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+        {
+            if (usage.TryGetProperty("input_tokens", out var it) && it.ValueKind == JsonValueKind.Number) promptTok = it.GetInt32();
+            if (usage.TryGetProperty("output_tokens", out var ot) && ot.ValueKind == JsonValueKind.Number) compTok = ot.GetInt32();
+        }
+
+        if (root.TryGetProperty("stop_reason", out var stopProp) && stopProp.ValueKind == JsonValueKind.String)
+        {
+            var stopReason = stopProp.GetString();
+            if (string.Equals(stopReason, "max_tokens", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status503ServiceUnavailable,
+                    "AI_TRUNCATED_OUTPUT",
+                    "Phản hồi AI bị cắt cụt (stop_reason=max_tokens)",
+                    "Mô hình dừng giữa chừng do giới hạn độ dài token; hệ thống từ chối sử dụng JSON không trọn vẹn.");
+            }
+
+            if (string.Equals(stopReason, "refusal", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    "AI_SAFETY_REFUSAL",
+                    "Mô hình từ chối xử lý nội dung",
+                    "Nội dung không thể phân tích do bộ lọc an toàn của mô hình.");
+            }
+        }
+
+        if (!root.TryGetProperty("content", out var contentArr) || contentArr.ValueKind != JsonValueKind.Array)
+        {
+            throw new ApiProblemException(503, "AI_EMPTY_CONTENT", "Đầu ra AI trống", "Phản hồi Anthropic Messages không chứa mảng content hợp lệ.");
+        }
+
+        string? matchedToolJson = null;
+        string? anyToolJson = null;
+        string? fallbackText = null;
+
+        foreach (var block in contentArr.EnumerateArray())
+        {
+            if (!block.TryGetProperty("type", out var typeProp) || typeProp.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var blockType = typeProp.GetString();
+            if (string.Equals(blockType, "tool_use", StringComparison.OrdinalIgnoreCase) &&
+                block.TryGetProperty("input", out var inputProp) &&
+                inputProp.ValueKind == JsonValueKind.Object)
+            {
+                var raw = inputProp.GetRawText();
+                anyToolJson ??= raw;
+                if (block.TryGetProperty("name", out var nameProp) &&
+                    string.Equals(nameProp.GetString(), schemaName, StringComparison.Ordinal))
+                {
+                    matchedToolJson = raw;
+                    break;
+                }
+            }
+            else if (string.Equals(blockType, "text", StringComparison.OrdinalIgnoreCase) &&
+                     block.TryGetProperty("text", out var textProp) &&
+                     textProp.ValueKind == JsonValueKind.String)
+            {
+                var txt = textProp.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(txt))
+                {
+                    fallbackText = StripMarkdownCodeFence(txt);
+                }
+            }
+        }
+
+        var jsonContent = matchedToolJson ?? anyToolJson ?? fallbackText;
+        if (string.IsNullOrWhiteSpace(jsonContent))
+        {
+            throw new ApiProblemException(503, "AI_EMPTY_CONTENT", "Đầu ra AI trống", "Không tìm thấy dữ liệu JSON hợp lệ trong phản hồi Anthropic Messages.");
+        }
+
+        return (jsonContent, model, promptTok, compTok);
+    }
+
+    private static string StripMarkdownCodeFence(string text)
+    {
+        var trimmed = text.Trim();
+        if (!trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+
+        var firstNewLine = trimmed.IndexOf('\n');
+        if (firstNewLine < 0) return trimmed;
+        var inner = trimmed[(firstNewLine + 1)..];
+        var lastFence = inner.LastIndexOf("```", StringComparison.Ordinal);
+        return lastFence >= 0 ? inner[..lastFence].Trim() : inner.Trim();
+    }
+
+    private async Task<JsonDocument> PostJsonWithBoundedRetryAsync(
+        string relativePath,
+        JsonNode payload,
+        CancellationToken ct,
+        string? overrideBaseUrl = null,
+        string? overrideApiKey = null,
+        bool useAnthropicHeaders = false)
     {
         ct.ThrowIfCancellationRequested();
-        var baseUrl = _opts.BaseUrl.TrimEnd('/');
+        var baseUrl = (overrideBaseUrl ?? _opts.BaseUrl).TrimEnd('/');
+        var apiKey = overrideApiKey ?? _opts.ApiKey;
         var url = $"{baseUrl}/{relativePath.TrimStart('/')}";
         var serialized = payload.ToJsonString();
         var isEmbedding = relativePath.Contains("embeddings", StringComparison.OrdinalIgnoreCase);
@@ -594,7 +754,15 @@ public sealed class OpenAiProviderClient(
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Post, url);
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _opts.ApiKey);
+                if (useAnthropicHeaders)
+                {
+                    req.Headers.Add("x-api-key", apiKey);
+                    req.Headers.Add("anthropic-version", "2023-06-01");
+                }
+                else
+                {
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                }
                 req.Content = new StringContent(serialized, Encoding.UTF8, "application/json");
 
                 using var resp = await httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
@@ -682,6 +850,7 @@ public sealed class OpenAiProviderClient(
     private void EnsureConfiguredForLive()
     {
         if (string.IsNullOrWhiteSpace(_opts.ApiKey) ||
+            string.IsNullOrWhiteSpace(ResolveEmbeddingApiKey()) ||
             string.IsNullOrWhiteSpace(_opts.ChatModel) ||
             string.IsNullOrWhiteSpace(_opts.EmbeddingModel) ||
             _opts.EmbeddingDimension <= 0)
