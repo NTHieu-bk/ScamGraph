@@ -1,7 +1,7 @@
 # ScamGraph V5 — Báo cáo Triển khai Public Staging HTTPS (`M1.5H`: `V5_STAGING_DEPLOYMENT_REPORT.md`)
 
 Ngày nghiệm thu staging ban đầu: `2026-11-29` *(Cập nhật Product Completion: `2026-12-03`)*  
-URL Công khai HTTPS: **`https://scamgraph-v5.onrender.com`** *(đang online `200 ready` ở commit `80ca587`; cấu hình bản hoàn thiện V5 đã sẵn sàng trên nhánh `upgrade/scamgraph-v5` chờ Owner chạy `git push origin upgrade/scamgraph-v5` và kiểm chứng lại qua `scripts/v5-final-public-acceptance.mjs`)*  
+URL Công khai HTTPS: **`https://scamgraph-v5.onrender.com`** *(cấu hình Hybrid mới cho lần triển khai tiếp theo trong [`render.yaml`](../render.yaml) sử dụng alias gateway `gemini-4-hydrogen` qua `https://1gw.gwai.cloud/v1` `AnthropicMessages` + `gemini-embedding-001` Google — đã xác minh smoke multimodal `PASS` tại [`m6-gateway-multimodal-smoke.sanitized.json`](./evidence/m6-gateway-multimodal-smoke.sanitized.json), chờ Owner chạy `git push origin upgrade/scamgraph-v5`, đồng bộ ENV trên Render Dashboard và nghiệm thu qua `scripts/v5-final-public-acceptance.mjs`)*  
 Trạng thái Gate **`G1`**: **`CONDITIONALLY_ACCEPTED`** · Gate **`G6`**: **`PASS_PRODUCT_SCOPE`** *(nghiên cứu học thuật `DEFERRED_BY_OWNER`; báo cáo tổng kết tại [`V5_PRODUCT_COMPLETION_REPORT.md`](./V5_PRODUCT_COMPLETION_REPORT.md))* · Gate **`G7`**: **`BLOCKED`** *(chờ Owner push Render & M7 media)*
 
 ---

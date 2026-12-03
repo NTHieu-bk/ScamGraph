@@ -35,7 +35,7 @@
 | Frontend (`src/scamgraph-web`) | React 19, TypeScript, Vite 6, Material UI 6, React Router 7 |
 | Backend (`src/ScamGraph.Api`) | ASP.NET Core Web API (.NET 10 LTS), Modular Monolith, `ProblemDetails`, `SkiaSharp` `3.116.1` |
 | Cơ sở dữ liệu | PostgreSQL 17 + `pgvector` (`Npgsql.EntityFrameworkCore.PostgreSQL` `9.0.4`, `Pgvector.EntityFrameworkCore` `0.3.0`), `SqliteFallback` chỉ cho dev/test |
-| AI Engine | Native Multimodal Chat (`OpenAiChatCompletions` với Google Gemini `gemini-3.5-flash-lite` hoặc `AnthropicMessages` qua gateway hỗ trợ multimodal) + Google `gemini-embedding-001` (`1536` chiều) |
+| AI Engine | Native Multimodal Chat (`AnthropicMessages` qua `1gw.gwai.cloud` với alias `gemini-4-hydrogen` do gateway cung cấp, hoặc `OpenAiChatCompletions` Google `gemini-3.5-flash-lite`) + Google `gemini-embedding-001` (`1536` chiều) |
 | Thư viện nguồn mở & AI Tooling | Chi tiết giấy phép và công cụ hỗ trợ (Antigravity Coding Agent) tại [`docs/THIRD_PARTY.md`](./docs/THIRD_PARTY.md) |
 | Dữ liệu tổng hợp có sẵn | `100%` tổng hợp tự tạo: `evaluation/data/*`, `guided_demo_fixture_v5.json`, `tests/fixtures/synthetic_chat_scam.png` |
 
@@ -76,7 +76,7 @@ npm --prefix src/scamgraph-web run build
 # Xác minh 1 lượt smoke native multimodal trên gateway AnthropicMessages (không lưu API key vào repo):
 $env:AI__ApiKey="<YOUR_GATEWAY_API_KEY>"
 $env:AI__BaseUrl="https://1gw.gwai.cloud/v1"
-$env:AI__ChatModel="gemini-3.8-flash"
+$env:AI__ChatModel="gemini-4-hydrogen"
 node scripts/multimodal-gateway-smoke.mjs
 ```
 

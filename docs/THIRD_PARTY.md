@@ -25,9 +25,9 @@ Khai báo đầy đủ toàn bộ thư viện mã nguồn mở, tài sản dữ 
 - **Cam kết sạch dữ liệu:** Không sử dụng dữ liệu người dùng thật, danh sách đen nội bộ của ngân hàng/ví điện tử hay dữ liệu cào trái phép.
 
 ## 4. Công cụ & Mô hình AI Đã Sử dụng
-- **AI Runtime trong sản phẩm (Google Gemini Developer API Free Tier):**
-  - `gemini-3.5-flash-lite` cho Structured Outputs (`ExtractAsync`, `AssessAsync`, `DraftPatternAsync`) và Vision OCR (`ExtractTextFromImageAsync`).
-  - `gemini-embedding-001` (`1536` chiều) cho vector hành vi phục vụ tìm kiếm `pgvector` và phân cụm Discovery.
+- **AI Runtime trong sản phẩm (Kiến trúc Hybrid mặc định cho triển khai mới / Google Gemini):**
+  - **Chat, Native Multimodal Extraction, Risk Assessment & Draft (`AnthropicMessages`):** `gemini-4-hydrogen` qua gateway `1gw.gwai.cloud/v1` *(lưu ý minh bạch: `gemini-4-hydrogen` là tên alias do gateway cung cấp, chưa xác minh danh tính model vật lý phía sau gateway)*; hoặc tương thích chuẩn `OpenAiChatCompletions` với Google `gemini-3.5-flash-lite`.
+  - **Embeddings (`desc-v1`):** Google Gemini Developer API `gemini-embedding-001` (`1536` chiều).
 - **Công cụ AI hỗ trợ phát triển phần mềm:** Antigravity Coding Agent (hỗ trợ viết mã nguồn, migration EF Core, kiểm thử tự động và rà soát kiến trúc dưới sự kiểm soát và phê duyệt trực tiếp của chủ dự án).
 
 ## 5. Rà soát Phụ thuộc Đã Xác minh

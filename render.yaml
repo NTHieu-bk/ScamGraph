@@ -26,16 +26,28 @@ services:
         sync: false
       - key: AI__Provider
         value: OpenAI
+      - key: AI__ChatProtocol
+        value: AnthropicMessages
       - key: AI__BaseUrl
-        value: https://generativelanguage.googleapis.com/v1beta/openai/
+        value: https://1gw.gwai.cloud/v1
       - key: AI__ApiKey
         sync: false
       - key: AI__ChatModel
-        value: gemini-3.5-flash-lite
+        value: gemini-4-hydrogen
+      - key: AI__AnthropicMaxTokens
+        value: "4096"
+      - key: AI__TimeoutSeconds
+        value: "60"
+      - key: AI__EmbeddingBaseUrl
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      - key: AI__EmbeddingApiKey
+        sync: false
       - key: AI__EmbeddingModel
         value: gemini-embedding-001
       - key: AI__EmbeddingDimension
         value: "1536"
+      - key: AI__DescriptorVersion
+        value: desc-v1
       - key: AI__Mode
         value: live
       - key: AI__TopK
@@ -47,7 +59,7 @@ services:
       - key: AI__MinRequestSpacingMs
         value: "0"
       - key: AI__MinChatSpacingMs
-        value: "4500"
+        value: "2000"
       - key: AI__MinEmbeddingSpacingMs
         value: "1000"
       - key: Security__EntityHmacSecret

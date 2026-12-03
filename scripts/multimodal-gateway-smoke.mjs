@@ -13,7 +13,7 @@
  *
  * Optional overrides:
  *   AI__BaseUrl=https://1gw.gwai.cloud/v1
- *   AI__ChatModel=gemini-3.8-flash
+ *   AI__ChatModel=gemini-4-hydrogen
  *   AI__AnthropicMaxTokens=4096
  *   AI__TimeoutSeconds=60
  */
@@ -28,7 +28,7 @@ const repoRoot = path.resolve(__dirname, '..');
 
 const baseUrl = (process.env.AI__BaseUrl || 'https://1gw.gwai.cloud/v1').replace(/\/+$/, '');
 const apiKey = process.env.AI__ApiKey || '';
-const chatModel = process.env.AI__ChatModel || 'gemini-3.8-flash';
+const chatModel = process.env.AI__ChatModel || 'gemini-4-hydrogen';
 const maxTokens = Math.min(8192, Math.max(512, Number(process.env.AI__AnthropicMaxTokens || 4096)));
 const timeoutMs = Math.min(120, Math.max(10, Number(process.env.AI__TimeoutSeconds || 60))) * 1000;
 const fixturePath = path.resolve(repoRoot, 'tests/fixtures/synthetic_chat_scam.png');

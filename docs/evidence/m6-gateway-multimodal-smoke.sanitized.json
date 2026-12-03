@@ -1,13 +1,51 @@
 {
-  "checkedAtUtc": "2026-12-03T15:36:56Z",
-  "status": "BLOCKED_MODEL_NOT_ALLOWED",
+  "status": "PASS",
   "targetBaseUrl": "https://1gw.gwai.cloud/v1",
-  "requestedModel": "gemini-3.8-flash",
-  "protocol": "AnthropicMessages",
-  "httpStatus": 403,
-  "latencyMs": 3239,
-  "errorCode": "model_not_allowed",
-  "errorType": "model_not_allowed",
-  "errorMessage": "The requested model is not allowed for this API key",
-  "multimodalVerified": false
+  "requestedModel": "gemini-4-hydrogen",
+  "reportedModel": "gemini-4-hydrogen",
+  "modelIdentityNote": "Gateway-provided model alias via https://1gw.gwai.cloud/v1; underlying backend model identity is unverified.",
+  "httpStatus": 200,
+  "stopReason": "tool_use",
+  "latencyMs": 10342,
+  "usage": {
+    "input_tokens": 8705,
+    "output_tokens": 9385,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "iterations": [
+      {
+        "input_tokens": 8705,
+        "output_tokens": 9385,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "type": "message"
+      }
+    ]
+  },
+  "checks": {
+    "acceptsImageAndTextBlocks": true,
+    "returnedStructuredToolUse": true,
+    "requiredFieldsPresent": true,
+    "imageUnreadable": false,
+    "imagePartialRead": false,
+    "matchedImageOnlyMarkersCount": 5,
+    "matchedImageOnlyMarkers": [
+      "esim-khancap-new99.invalid",
+      "DEMO_ACCOUNT_IMG_CHECK01",
+      "200.000",
+      "phí kích hoạt",
+      "hoàn tiền"
+    ],
+    "processedImageContent": true,
+    "suspectedType": "refund_related",
+    "indicatorCount": 5,
+    "visualObservationCount": 3
+  }
 }

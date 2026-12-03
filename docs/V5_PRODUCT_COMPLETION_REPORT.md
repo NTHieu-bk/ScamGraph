@@ -39,7 +39,7 @@ Mục tiêu: Hoàn thiện **ScamGraph V5** theo chỉ đạo **Product Completi
 | **Linux Docker Release Image (`Dockerfile`)** | `scamgraph-api:v5-release` (`Mock` / `Testing`) | **`PASS`** | `/health/live=200`, `/health/ready=200`, Linux `SkiaSharp` `POST /api/v1/protect/submit` (`text_and_image`) `= 200`, `/api/v1/inputs/image/extract = 404` |
 | **Frontend Vitest + Build** | `src/scamgraph-web` (`test` & `tsc -b && vite build`) | **`26/26 PASSED` + Build OK (`2.63s`)** | Protect Multimodal (`16` tests), Discovery (`4`), Dashboard (`3`), StatusBadges (`3`) |
 | **Playwright E2E (`V4 + V5`)** | `tests/e2e/scamgraph-v4.spec.ts` (frozen) + `scamgraph-v5.spec.ts` (`AI__Mode=mock`) | **`PASSED` tại `c6846c9`** | V4 E2E + V5 Protect Multimodal + Guided Demo + Workspace + Discovery |
-| **Gateway Native Multimodal Smoke (`1gw.gwai.cloud`)** | `scripts/multimodal-gateway-smoke.mjs` (`gemini-3.8-flash`, `AnthropicMessages`) | **`BLOCKED_MODEL_NOT_ALLOWED` (`HTTP 403`)** | [`docs/evidence/m6-gateway-multimodal-smoke.sanitized.json`](./evidence/m6-gateway-multimodal-smoke.sanitized.json): `model_not_allowed` cho `gemini-3.8-flash` với API key hiện có; **không tự fallback**, giữ `render.yaml` ở Google Gemini chính thức để tránh làm gãy public web |
+| **Gateway Native Multimodal Smoke (`1gw.gwai.cloud`)** | `scripts/multimodal-gateway-smoke.mjs` (`gemini-4-hydrogen`, `AnthropicMessages`, ảnh + text + tool schema) | **`PASS` (`HTTP 200`, `10,342 ms`)** | [`docs/evidence/m6-gateway-multimodal-smoke.sanitized.json`](./evidence/m6-gateway-multimodal-smoke.sanitized.json): **`5/5`** dấu hiệu chỉ xuất hiện trong ảnh (`DEMO_ACCOUNT_IMG_CHECK01`, `esim-khancap-new99.invalid`, `200.000`, `phí kích hoạt`, `hoàn tiền`), `stopReason=tool_use`, `requiredFieldsPresent=true` *(alias do gateway cung cấp, chưa xác minh model vật lý phía sau gateway; lượt gọi trước cho `gemini-3.8-flash` cũ từng bị `403 model_not_allowed`)* |
 | **Public Acceptance trên bản Render mới** | `CONFIRM_LIVE_ACCEPTANCE=true node scripts/v5-final-public-acceptance.mjs` | **`PENDING_OWNER_DEPLOY`** | Đã sửa chặt script (`CONFIRM_LIVE_ACCEPTANCE=true`, strict status, cite + revoke + post-revoke + combined `text_and_image` + unconditional isolation); chờ push/sync ENV trên Render Dashboard |
 
 ---
@@ -58,11 +58,11 @@ Theo **Owner Directive — Product Completion Mode**, toàn bộ benchmark học
 
 ## 4. Việc Chủ Dự án Cần Làm Để Mở Khóa Render Deploy & Nộp Bài MoMo Techday (`M7`)
 
-1. **Đẩy nhánh lên GitHub & cập nhật Render Environment:**
+1. **Đẩy nhánh lên GitHub & cập nhật Render Environment (`Hybrid gemini-4-hydrogen + gemini-embedding-001`):**
    ```powershell
    git push origin upgrade/scamgraph-v5
    ```
-   *(Kiểm tra trên Render Dashboard đã bật `Features__ImageInputEnabled=true`, `Features__LegacyImageOcrEndpointEnabled=false`, `Discovery__PatternCoverageThreshold=0.75`, `Discovery__AlgorithmVersion=complete-link-v2`; chỉ chuyển sang `1gw.gwai.cloud` sau khi khóa gateway hết lỗi `403 model_not_allowed`).*
+   *(Cập nhật trên Render Dashboard khớp [`render.yaml`](../render.yaml): `AI__ChatProtocol=AnthropicMessages`, `AI__BaseUrl=https://1gw.gwai.cloud/v1`, `AI__ChatModel=gemini-4-hydrogen`, `AI__ApiKey=<GWAI_KEY>`, `AI__EmbeddingBaseUrl=https://generativelanguage.googleapis.com/v1beta/openai/`, `AI__EmbeddingApiKey=<GOOGLE_API_KEY>`, `AI__EmbeddingModel=gemini-embedding-001`, `AI__EmbeddingDimension=1536`, `AI__DescriptorVersion=desc-v1`, `Features__ImageInputEnabled=true`, `Features__LegacyImageOcrEndpointEnabled=false`, `Discovery__PatternCoverageThreshold=0.75`, `Discovery__AlgorithmVersion=complete-link-v2`).*
 2. **Chạy 1 lượt kiểm chứng live trên URL công khai sau khi Render deploy:**
    ```powershell
    $env:CONFIRM_LIVE_ACCEPTANCE = "true"
