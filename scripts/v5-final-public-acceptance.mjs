@@ -3,22 +3,47 @@ import path from 'node:path';
 import { chromium } from '../src/scamgraph-web/node_modules/@playwright/test/index.mjs';
 
 /**
- * Minimal Live Public Acceptance Runner for ScamGraph V5 (Product Completion Mode).
+ * Minimal Live Public Acceptance Runner for ScamGraph V5 (Final Release Closure).
  *
- * Usage:
- *   STAGING_URL=https://scamgraph-v5.onrender.com OUT_JSON=docs/evidence/v5-final-public-acceptance.sanitized.json node scripts/v5-final-public-acceptance.mjs
+ * Explicit Opt-In Required:
+ *   CONFIRM_LIVE_ACCEPTANCE=true STAGING_URL=https://scamgraph-v5.onrender.com node scripts/v5-final-public-acceptance.mjs
  *
  * Constraints:
  * - Zero cookies/CSRF/session tokens or secret env values written to stdout or JSON artifact.
- * - Minimal Gemini Free Tier calls (5 user actions total, paced >= 5000ms apart).
- * - Explicit status model: PASS | FAIL | BLOCKED_BY_QUOTA | NOT_RUN | DEFERRED_BY_OWNER.
+ * - Strict status model: overallStatus is PASS ONLY when ALL 6 mandatory checks are PASS.
+ * - Any quota block / unexecuted required check marks overallStatus = BLOCKED_BY_QUOTA (exit 2).
  */
+const CONFIRM_LIVE = process.env.CONFIRM_LIVE_ACCEPTANCE === 'true';
+if (!CONFIRM_LIVE) {
+  console.error(
+    JSON.stringify(
+      {
+        overallStatus: 'NOT_RUN_OPT_IN_REQUIRED',
+        detail: 'Explicit opt-in required: set CONFIRM_LIVE_ACCEPTANCE=true before invoking live AI acceptance.',
+      },
+      null,
+      2
+    )
+  );
+  process.exit(2);
+}
+
 const BASE_URL = (process.env.STAGING_URL || 'https://scamgraph-v5.onrender.com').replace(/\/+$/, '');
 const ALLOW_HTTP_LOCAL = process.env.ALLOW_HTTP_LOCAL === 'true';
+const STAMP = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + 'Z';
 const SHOT_DIR = path.resolve(process.cwd(), 'docs/screenshots/v5-final');
-const OUT_JSON = process.env.OUT_JSON || 'docs/evidence/v5-final-public-acceptance.sanitized.json';
+const OUT_JSON = process.env.OUT_JSON || `docs/evidence/v5-public-acceptance-${STAMP}.sanitized.json`;
 const FIXTURE_PNG = path.resolve(process.cwd(), 'tests/fixtures/synthetic_chat_scam.png');
 const AI_PACING_MS = 5000;
+
+const REQUIRED_CHECKS = [
+  'health_ready_branding_headers',
+  'protect_entry_and_flags',
+  'guided_demo_zero_ai_workspace_and_discovery',
+  'closed_loop_draft_approve_step7_rag_and_revoke_live',
+  'm5_native_multimodal_protect_live',
+  'workspace_isolation_and_csrf_live',
+];
 
 if (!BASE_URL.startsWith('https://') && !ALLOW_HTTP_LOCAL) {
   console.error('ERROR: STAGING_URL must start with https:// (set ALLOW_HTTP_LOCAL=true only for localhost rehearsal).');
@@ -50,6 +75,43 @@ async function fetchJsonSafe(page, url) {
   }, url);
 }
 
+async function postJsonWithCsrfSafe(page, url, body) {
+  return page.evaluate(
+    async ({ target, payload }) => {
+      const cookiePair = document.cookie
+        .split(';')
+        .map((c) => c.trim())
+        .find((c) => c.startsWith('sg_csrf='));
+      const csrf = cookiePair ? decodeURIComponent(cookiePair.slice('sg_csrf='.length)) : '';
+      const resp = await fetch(target, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrf,
+        },
+        body: JSON.stringify(payload),
+      });
+      const text = await resp.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = null;
+      }
+      return { ok: resp.ok, status: resp.status, json, rawSnippet: text.slice(0, 240) };
+    },
+    { target: url, payload: body }
+  );
+}
+
+async function ensureRole(page, role) {
+  const sess = await fetchJsonSafe(page, '/api/v1/session');
+  if (sess.ok && sess.json?.role === role) return sess.json;
+  const switched = await postJsonWithCsrfSafe(page, '/api/v1/demo/role', { role });
+  assert(switched.ok, `Failed switching demo role to ${role} (${switched.status}): ${switched.rawSnippet}`);
+  return switched.json;
+}
+
 function isQuotaErrorText(text) {
   return /429|GLOBAL_DAILY|AI_QUOTA|RATE_LIMIT|RESOURCE_EXHAUSTED/i.test(text || '');
 }
@@ -58,12 +120,12 @@ async function run() {
   const report = {
     baseUrl: BASE_URL,
     executedAtUtc: new Date().toISOString(),
-    overallStatus: 'PASS',
+    overallStatus: 'NOT_RUN',
     coldStartOrWarmReadyMs: null,
-    checks: {},
+    checks: Object.fromEntries(REQUIRED_CHECKS.map((k) => [k, { status: 'NOT_RUN' }])),
     deferredResearch: {
       status: 'DEFERRED_BY_OWNER',
-      reason: 'Owner Product Completion Mode directive stopped large academic benchmarks, stability repetitions, and threshold sweeps.',
+      reason: 'Owner Product Completion Mode directive stopped academic benchmarks, stability repetitions, and threshold sweeps.',
     },
     screenshots: [],
     errors: [],
@@ -103,7 +165,7 @@ async function run() {
   const page = await ctxA.newPage();
 
   try {
-    // 2. Landing + Guided Entry + Mobile Overflow (0 AI calls)
+    // 2. Landing + Unified Composer + Flags + Mobile Overflow (0 AI calls)
     await page.goto(`${BASE_URL}/protect`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'An tâm trước mỗi giao dịch.' }).waitFor({ timeout: 30_000 });
 
@@ -112,6 +174,7 @@ async function run() {
     const features = sessionSnap.json?.features || {};
     assert(sessionSnap.json?.aiMode === 'live', `Expected aiMode=live, got ${sessionSnap.json?.aiMode}`);
     assert(features.imageInputEnabled === true, `Expected features.imageInputEnabled=true on Render, got ${features.imageInputEnabled}`);
+    assert(features.legacyImageOcrEndpointEnabled === false, `Expected features.legacyImageOcrEndpointEnabled=false, got ${features.legacyImageOcrEndpointEnabled}`);
 
     await page.screenshot({ path: path.join(SHOT_DIR, '01-protect-home-desktop.png'), fullPage: true });
     report.screenshots.push('docs/screenshots/v5-final/01-protect-home-desktop.png');
@@ -167,12 +230,16 @@ async function run() {
       topCandidateBestSim: candidates[0]?.bestPatternSimilarity,
     });
 
-    // 4. Create Draft + Approve PAT-002 + Step 7 Unseen eSIM Protect RAG Match (3 paced AI calls)
+    // 4. Closed Loop: Draft -> Approve PAT-002 -> Step 7 Exact Citation -> Revoke -> Historical Preservation + Post-Revoke Exclusion
     try {
       await page.getByPlaceholder(/Cụm 3 báo cáo cùng mô thức/).fill('Xác nhận cụm eSIM 5G mới phát hiện trên public Render V5.');
       await page.locator('#discovery-review-actions input[type="checkbox"]').check();
       await page.getByRole('button', { name: 'Rà soát và tạo bản nháp' }).click();
       await page.waitForURL(/\/patterns\?selected=/, { timeout: 60_000 });
+
+      const patternUrl = new URL(page.url());
+      const approvedPatternId = patternUrl.searchParams.get('selected');
+      assert(Boolean(approvedPatternId), `Missing selected patternId in URL: ${page.url()}`);
 
       await page.waitForTimeout(AI_PACING_MS);
       await page.getByLabel(/Tôi xác nhận đã đối chiếu các báo cáo nguồn/).check();
@@ -182,31 +249,98 @@ async function run() {
       await page.screenshot({ path: path.join(SHOT_DIR, '05-patterns-approved-pat002.png'), fullPage: true });
       report.screenshots.push('docs/screenshots/v5-final/05-patterns-approved-pat002.png');
 
+      // Inspect exact approved card code and activeVersionId via authorized API
+      const patDetailSnap = await fetchJsonSafe(page, `/api/v1/patterns/${approvedPatternId}`);
+      assert(patDetailSnap.ok, `GET /api/v1/patterns/${approvedPatternId} failed (${patDetailSnap.status})`);
+      const approvedCode = patDetailSnap.json?.code;
+      const activeVersionId = patDetailSnap.json?.activeVersionId;
+      assert(Boolean(approvedCode) && Boolean(activeVersionId), 'Missing code or activeVersionId on approved card');
+
       await page.waitForTimeout(AI_PACING_MS);
       await page.getByRole('listitem').filter({ hasText: /7\. Thử biến thể mới trên Protect/ }).click();
       await page.waitForURL(/\/protect/, { timeout: 15_000 });
       await page.getByRole('checkbox').check();
-      await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+      await page.getByTestId('composer-submit-button').click();
       await page.locator('h1, h2').filter({ hasText: /Khoan chuyển tiền!/ }).first().waitFor({ timeout: 60_000 });
       await page.getByRole('heading', { name: 'Thủ đoạn tương tự' }).waitFor({ timeout: 15_000 });
       await page.screenshot({ path: path.join(SHOT_DIR, '06-guided-step7-rag-match.png'), fullPage: true });
       report.screenshots.push('docs/screenshots/v5-final/06-guided-step7-rag-match.png');
 
-      recordCheck(report, 'closed_loop_draft_approve_step7_rag_live', 'PASS', {
-        firstCandSummary: candidates[0]?.summary?.slice(0, 120),
-        ragSectionVisible: true,
+      // Verify exact newly approved Pattern Card citation on the Step 7 report via Analyst API
+      await ensureRole(page, 'analyst');
+      const reportsAfterStep7 = await fetchJsonSafe(page, '/api/v1/reports?pageSize=20');
+      assert(reportsAfterStep7.ok, 'Failed listing reports after Step 7');
+      const step7Item = (reportsAfterStep7.json?.items || []).find((r) => !(r.idempotencyKey || '').startsWith('guided-demo-v5-'));
+      const step7ReportId = step7Item?.reportId || reportsAfterStep7.json?.items?.[0]?.reportId;
+      assert(Boolean(step7ReportId), 'Missing Step 7 reportId');
+
+      const step7Detail = await fetchJsonSafe(page, `/api/v1/reports/${step7ReportId}`);
+      assert(step7Detail.ok, `Failed fetching Step 7 report detail (${step7Detail.status})`);
+      const preRevokeCitations = step7Detail.json?.assessment?.patternCitations || [];
+      const exactPreCite = preRevokeCitations.find((c) => c.patternId === approvedPatternId || c.patternCode === approvedCode);
+      assert(
+        Boolean(exactPreCite) && exactPreCite.cardCurrentStatus === 'active',
+        `Expected active citation for ${approvedCode} (${approvedPatternId}), got: ${JSON.stringify(preRevokeCitations)}`
+      );
+
+      // Revoke the newly approved card
+      const revokeRes = await postJsonWithCsrfSafe(page, `/api/v1/patterns/${approvedPatternId}/revoke`, {
+        activeVersionId,
+        reason: 'Kiểm chứng thu hồi tri thức và loại khỏi RAG trên public acceptance.',
+      });
+      assert(revokeRes.ok && revokeRes.json?.status === 'revoked', `Revoke failed (${revokeRes.status}): ${revokeRes.rawSnippet}`);
+
+      // Verify historical citation preserved with cardCurrentStatus = 'revoked'
+      const step7AfterRevoke = await fetchJsonSafe(page, `/api/v1/reports/${step7ReportId}`);
+      assert(step7AfterRevoke.ok, 'Failed re-fetching Step 7 report detail after revoke');
+      const historicalCite = (step7AfterRevoke.json?.assessment?.patternCitations || []).find(
+        (c) => c.patternId === approvedPatternId || c.patternCode === approvedCode
+      );
+      assert(
+        Boolean(historicalCite) && historicalCite.cardCurrentStatus === 'revoked',
+        `Expected preserved historical citation with cardCurrentStatus=revoked, got: ${JSON.stringify(step7AfterRevoke.json?.assessment?.patternCitations)}`
+      );
+
+      // Post-revoke variant: submit a second unseen eSIM message and confirm revoked card is NOT retrieved/cited
+      await page.waitForTimeout(AI_PACING_MS);
+      await page.goto(`${BASE_URL}/protect`, { waitUntil: 'networkidle' });
+      const postRevokeText =
+        '[DỮ LIỆU GIẢ LẬP] Tin nhắn tự xưng bộ phận kỹ thuật viễn thông thông báo khóa SIM 2 chiều sau 1 giờ nếu không chuyển phí kích hoạt eSIM 5G vào DEMO_ACCOUNT_POST_REV_01 qua esim-verify-post.invalid.';
+      await page.getByTestId('composer-text-input').fill(postRevokeText);
+      await page.getByRole('checkbox').check();
+      await page.getByTestId('composer-submit-button').click();
+      await page.locator('h1, h2').filter({ hasText: /Khoan chuyển tiền!|Cần kiểm tra thêm/ }).first().waitFor({ timeout: 60_000 });
+
+      await ensureRole(page, 'analyst');
+      const reportsAfterPostRev = await fetchJsonSafe(page, '/api/v1/reports?pageSize=20');
+      assert(reportsAfterPostRev.ok, 'Failed listing reports after post-revoke check');
+      const postRevReportId = reportsAfterPostRev.json?.items?.[0]?.reportId;
+      assert(Boolean(postRevReportId) && postRevReportId !== step7ReportId, 'Expected new reportId for post-revoke check');
+
+      const postRevDetail = await fetchJsonSafe(page, `/api/v1/reports/${postRevReportId}`);
+      assert(postRevDetail.ok, 'Failed fetching post-revoke report detail');
+      const postRevCitations = postRevDetail.json?.assessment?.patternCitations || [];
+      const revokedLeakedInRag = postRevCitations.some((c) => c.patternId === approvedPatternId || c.patternCode === approvedCode);
+      assert(!revokedLeakedInRag, `Revoked card ${approvedCode} still appeared in post-revoke citations!`);
+
+      recordCheck(report, 'closed_loop_draft_approve_step7_rag_and_revoke_live', 'PASS', {
+        approvedPatternCode: approvedCode,
+        preRevokeCitedStatus: exactPreCite.cardCurrentStatus,
+        historicalPostRevokeStatus: historicalCite.cardCurrentStatus,
+        postRevokeExcludedRevokedCard: !revokedLeakedInRag,
+        postRevokeRemainingCitationCodes: postRevCitations.map((c) => c.patternCode),
       });
     } catch (err) {
       const alertText = await page.locator('[role="alert"]').allInnerTexts().catch(() => []);
       const joined = `${err?.message || err} ${alertText.join(' ')}`;
       const status = isQuotaErrorText(joined) ? 'BLOCKED_BY_QUOTA' : 'FAIL';
-      recordCheck(report, 'closed_loop_draft_approve_step7_rag_live', status, { error: joined.slice(0, 260) });
-      if (status === 'FAIL') report.overallStatus = 'FAIL';
+      recordCheck(report, 'closed_loop_draft_approve_step7_rag_and_revoke_live', status, { error: joined.slice(0, 300) });
+      if (status === 'FAIL') report.errors.push(joined.slice(0, 300));
     }
 
     await page.waitForTimeout(AI_PACING_MS);
 
-    // 5. Native Multimodal Chat Live Path: Attach PNG + user context in unified composer -> Single-submit /api/v1/protect/submit -> Protect result (0 legacy OCR calls!)
+    // 5. Native Multimodal Chat Live Path: Attach PNG AND User Context -> Single-submit /api/v1/protect/submit -> Verify text_and_image
     try {
       let legacyImageExtractCalls = 0;
       let nativeProtectSubmitCalls = 0;
@@ -217,6 +351,9 @@ async function run() {
       page.on('request', reqListener);
       try {
         await page.goto(`${BASE_URL}/protect`, { waitUntil: 'networkidle' });
+        const userContextText =
+          '[DỮ LIỆU GIẢ LẬP] Người tự xưng nhân viên hỗ trợ gửi ảnh chụp màn hình này và giục chuyển khoản gấp, hãy kiểm tra giúp tôi.';
+        await page.getByTestId('composer-text-input').fill(userContextText);
         await page.getByTestId('protect-image-file-input').setInputFiles(FIXTURE_PNG);
         await page.getByTestId('composer-image-preview').waitFor({ timeout: 10_000 });
         await page.screenshot({ path: path.join(SHOT_DIR, '07-unified-composer-with-image.png'), fullPage: true });
@@ -232,9 +369,21 @@ async function run() {
         assert(nativeProtectSubmitCalls >= 1, 'Expected at least 1 call to /api/v1/protect/submit');
         assert(legacyImageExtractCalls === 0, `Expected 0 legacy /api/v1/inputs/image/extract calls, got ${legacyImageExtractCalls}`);
 
+        const mmList = await fetchJsonSafe(page, '/api/v1/reports?pageSize=20');
+        assert(mmList.ok, 'Failed listing reports after multimodal submit');
+        const mmReportId = mmList.json?.items?.[0]?.reportId;
+        assert(Boolean(mmReportId), 'Missing multimodal reportId');
+        const mmDetail = await fetchJsonSafe(page, `/api/v1/reports/${mmReportId}`);
+        assert(mmDetail.ok, `Failed fetching multimodal report detail (${mmDetail.status})`);
+        assert(
+          mmDetail.json?.assessment?.inputModality === 'text_and_image',
+          `Expected inputModality=text_and_image, got ${mmDetail.json?.assessment?.inputModality}`
+        );
+
         recordCheck(report, 'm5_native_multimodal_protect_live', 'PASS', {
           nativeMultimodalSubmitEndpoint: '/api/v1/protect/submit',
           legacyImageExtractCalls,
+          inputModality: mmDetail.json?.assessment?.inputModality,
           protectHeading: protectHeadingFromImage,
         });
       } finally {
@@ -244,12 +393,14 @@ async function run() {
       const alertText = await page.locator('[role="alert"]').allInnerTexts().catch(() => []);
       const joined = `${err?.message || err} ${alertText.join(' ')}`;
       const status = isQuotaErrorText(joined) ? 'BLOCKED_BY_QUOTA' : 'FAIL';
-      recordCheck(report, 'm5_native_multimodal_protect_live', status, { error: joined.slice(0, 260) });
-      if (status === 'FAIL') report.overallStatus = 'FAIL';
+      recordCheck(report, 'm5_native_multimodal_protect_live', status, { error: joined.slice(0, 300) });
+      if (status === 'FAIL') report.errors.push(joined.slice(0, 300));
     }
 
     const wsAReports = await fetchJsonSafe(page, '/api/v1/reports');
+    assert(wsAReports.ok, 'Failed fetching WS_FINAL reports for isolation check');
     const reportIdA = wsAReports.json?.items?.[0]?.reportId;
+    assert(Boolean(reportIdA), 'Missing reportIdA from Context A; cannot skip cross-workspace check');
 
     // 6. Isolation & Guard Checks on fresh workspace WS_ISO (0 AI calls)
     const ctxB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -260,12 +411,8 @@ async function run() {
       const wsBReports = await fetchJsonSafe(pageB, '/api/v1/reports');
       assert(wsBReports.ok && (wsBReports.json?.totalCount ?? -1) === 0, `Expected 0 reports in WS_ISO, got ${wsBReports.status}`);
 
-      let crossReadStatus = null;
-      if (reportIdA) {
-        const cross = await fetchJsonSafe(pageB, `/api/v1/reports/${reportIdA}`);
-        crossReadStatus = cross.status;
-        assert(cross.status === 404, `Expected 404 for cross-workspace report read, got ${cross.status}`);
-      }
+      const cross = await fetchJsonSafe(pageB, `/api/v1/reports/${reportIdA}`);
+      assert(cross.status === 404, `Expected 404 for cross-workspace report read, got ${cross.status}`);
 
       const noCsrfStatus = await pageB.evaluate(async () => {
         const resp = await fetch('/api/v1/reports', {
@@ -279,24 +426,43 @@ async function run() {
 
       recordCheck(report, 'workspace_isolation_and_csrf_live', 'PASS', {
         wsBReportCount: wsBReports.json?.totalCount,
-        crossWorkspaceReadStatus: crossReadStatus,
+        crossWorkspaceReadStatus: cross.status,
         missingCsrfStatus: noCsrfStatus,
       });
     } finally {
       await ctxB.close();
     }
   } catch (err) {
-    report.overallStatus = 'FAIL';
-    report.errors.push(String(err?.message || err));
+    const msg = String(err?.message || err);
+    report.errors.push(msg);
+    if (isQuotaErrorText(msg)) {
+      for (const key of REQUIRED_CHECKS) {
+        if (report.checks[key].status === 'NOT_RUN') {
+          report.checks[key] = { status: 'BLOCKED_BY_QUOTA', error: msg.slice(0, 240) };
+        }
+      }
+    }
   } finally {
     await browser.close();
   }
 
+  // Strictly compute final overallStatus from all mandatory checks
+  const statuses = REQUIRED_CHECKS.map((k) => report.checks[k]?.status || 'NOT_RUN');
+  if (statuses.some((s) => s === 'FAIL') || report.errors.length > 0) {
+    report.overallStatus = 'FAIL';
+  } else if (statuses.some((s) => s === 'BLOCKED_BY_QUOTA' || s === 'NOT_RUN')) {
+    report.overallStatus = 'BLOCKED_BY_QUOTA';
+  } else if (statuses.every((s) => s === 'PASS')) {
+    report.overallStatus = 'PASS';
+  } else {
+    report.overallStatus = 'FAIL';
+  }
+
   fs.writeFileSync(OUT_JSON, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
-  if (report.overallStatus === 'FAIL') {
-    process.exit(1);
-  }
+
+  if (report.overallStatus === 'FAIL') process.exit(1);
+  if (report.overallStatus === 'BLOCKED_BY_QUOTA') process.exit(2);
 }
 
 run().catch((err) => {

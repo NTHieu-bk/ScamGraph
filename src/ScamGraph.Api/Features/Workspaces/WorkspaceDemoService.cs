@@ -476,10 +476,15 @@ public sealed class WorkspaceDemoService(
             var analysisId = Guid.NewGuid();
             var createdAt = now.AddHours(-Math.Clamp(item.HoursAgo, 1, 72));
 
-            var redacted = redactionService.ValidateAndRedact(item.RedactedText, _demoOpts.MaxReportLength);
-            var safeRedactedText = redacted.IsRejectedSensitive ? item.RedactedText : redacted.RedactedText;
+            var redacted = ValidateFixtureTextOrThrow(redactionService, item.FixtureKey, item.RedactedText, _demoOpts.MaxReportLength);
+            var safeRedactedText = redacted.RedactedText;
+            ValidateFixtureTextOrThrow(redactionService, item.FixtureKey, item.AssessmentSummary, _demoOpts.MaxReportLength);
+            foreach (var adviceLine in item.Advice)
+            {
+                ValidateFixtureTextOrThrow(redactionService, item.FixtureKey, adviceLine, _demoOpts.MaxReportLength);
+            }
             var contentFingerprint = redactionService.ComputeExactContentFingerprint(
-                item.RedactedText,
+                safeRedactedText,
                 workspaceId,
                 _secOpts.EntityHmacSecret);
 
@@ -519,12 +524,12 @@ public sealed class WorkspaceDemoService(
                 DescriptorText = item.DescriptorText,
                 RiskLevel = item.RiskLevel,
                 AssessmentJson = assessmentJson,
-                LlmModel = isMock ? "mock-fixture-v5" : fixture.Provenance.ChatModelAlias,
+                LlmModel = isMock
+                    ? "mock-guided-fixture-v5"
+                    : $"{fixture.Provenance.ChatModelAlias} (cached-extraction+curated-summary)",
                 EmbeddingModel = _aiOpts.EmbeddingModel,
                 PromptVersion = _aiOpts.PromptVersion,
-                RetrievalStatus = item.CiteActivePattern
-                    ? DomainStates.RetrievalStatus.Matched
-                    : DomainStates.RetrievalStatus.NoMatch,
+                RetrievalStatus = DomainStates.RetrievalStatus.NoMatch,
                 StartedAt = createdAt,
                 CompletedAt = createdAt.AddSeconds(2)
             };
@@ -659,31 +664,6 @@ public sealed class WorkspaceDemoService(
             CreatedAt = cardCreatedAt
         });
 
-        // Attach historical citation snapshot for the known sample report marked CiteActivePattern
-        foreach (var cited in reportEntities.Where(r => r.Item.CiteActivePattern))
-        {
-            var citationSnap = new StoredDemoCitationSnapshot(
-                cardCode,
-                fixture.ActivePatternCard.Title,
-                1,
-                "Khớp hành vi tuyển CTV làm nhiệm vụ và yêu cầu nộp phí tạm ứng trước.",
-                fixture.ActivePatternCard.PreventionAdvice);
-
-            db.AnalysisPatternRefs.Add(new AnalysisPatternRefEntity
-            {
-                Id = Guid.NewGuid(),
-                WorkspaceId = workspaceId,
-                AnalysisId = cited.Analysis.Id,
-                PatternId = cardId,
-                VersionId = versionId,
-                VersionNo = 1,
-                Rank = 1,
-                Similarity = 0.85,
-                Cited = true,
-                SnapshotJson = JsonSerializer.Serialize(citationSnap, JsonOpts)
-            });
-        }
-
         // Create workspace-scoped candidate EvidenceLinks across shared non-generic synthetic identifiers
         var evidenceCreatedCount = 0;
         var existingLinks = await db.EvidenceLinks.AsNoTracking()
@@ -817,12 +797,23 @@ public sealed class WorkspaceDemoService(
         IReadOnlyList<string> Unknowns,
         IReadOnlyList<string> Advice);
 
-    private sealed record StoredDemoCitationSnapshot(
-        string PatternCode,
-        string Title,
-        int VersionNo,
-        string MatchReason,
-        IReadOnlyList<string> PreventionAdvice);
+    internal static RedactionResult ValidateFixtureTextOrThrow(
+        RedactionAndEntityService redactor,
+        string fixtureKey,
+        string text,
+        int maxLen)
+    {
+        var result = redactor.ValidateAndRedact(text, maxLen);
+        if (result.IsRejectedSensitive)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status500InternalServerError,
+                "DEMO_FIXTURE_SENSITIVE_REJECTED",
+                "Dữ liệu mẫu chứa nội dung bị chặn theo chính sách bảo mật",
+                $"Mục mẫu '{fixtureKey}' kích hoạt kiểm tra từ chối thông tin nhạy cảm ({result.RejectionCode ?? "SENSITIVE_SECRET_DETECTED"}) và đã bị từ chối nạp an toàn.");
+        }
+        return result;
+    }
 
     private static string GenerateWorkspaceCode()
     {

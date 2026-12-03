@@ -1025,21 +1025,15 @@ public sealed class OpenAiProviderClient(
 
     private bool IsVisionAnthropicProtocol()
     {
-        var proto = !string.IsNullOrWhiteSpace(_opts.VisionProtocol) ? _opts.VisionProtocol : _opts.ChatProtocol;
-        return string.Equals(proto, "AnthropicMessages", StringComparison.OrdinalIgnoreCase) ||
-               (string.IsNullOrWhiteSpace(_opts.VisionProtocol) && string.Equals(_opts.Provider, "Anthropic", StringComparison.OrdinalIgnoreCase));
+        return string.Equals(_opts.VisionProtocol, "AnthropicMessages", StringComparison.OrdinalIgnoreCase);
     }
 
-    private string ResolveVisionBaseUrl() =>
-        !string.IsNullOrWhiteSpace(_opts.VisionBaseUrl) ? _opts.VisionBaseUrl : _opts.BaseUrl;
+    // Legacy Vision endpoint NEVER implicitly inherits primary Chat/Gateway BaseUrl, ApiKey, or ChatModel
+    private string ResolveVisionBaseUrl() => _opts.VisionBaseUrl.Trim();
 
-    private string ResolveVisionApiKey() =>
-        HasDistinctVisionOrigin() ? _opts.VisionApiKey
-        : !string.IsNullOrWhiteSpace(_opts.VisionApiKey) ? _opts.VisionApiKey
-        : _opts.ApiKey;
+    private string ResolveVisionApiKey() => _opts.VisionApiKey.Trim();
 
-    private string ResolveVisionModel() =>
-        !string.IsNullOrWhiteSpace(_opts.VisionModel) ? _opts.VisionModel : _opts.ChatModel;
+    private string ResolveVisionModel() => _opts.VisionModel.Trim();
 
     private static bool HasDistinctOrigin(string primaryBaseUrl, string? overrideBaseUrl)
     {
@@ -1602,23 +1596,15 @@ public sealed class OpenAiProviderClient(
 
     private void EnsureConfiguredForVision()
     {
-        if (HasDistinctVisionOrigin() && string.IsNullOrWhiteSpace(_opts.VisionApiKey))
+        if (string.IsNullOrWhiteSpace(_opts.VisionBaseUrl) ||
+            string.IsNullOrWhiteSpace(_opts.VisionApiKey) ||
+            string.IsNullOrWhiteSpace(_opts.VisionModel))
         {
             throw new ApiProblemException(
                 StatusCodes.Status503ServiceUnavailable,
                 "AI_CREDENTIAL_MISSING",
-                "Thiếu khóa API riêng cho dịch vụ Vision khác miền",
-                "Khi cấu hình AI__VisionBaseUrl khác miền với AI__BaseUrl, bắt buộc phải cấu hình AI__VisionApiKey riêng biệt để ngăn gửi nhầm khóa API sang miền khác.");
-        }
-
-        if (string.IsNullOrWhiteSpace(ResolveVisionApiKey()) ||
-            string.IsNullOrWhiteSpace(ResolveVisionModel()))
-        {
-            throw new ApiProblemException(
-                StatusCodes.Status503ServiceUnavailable,
-                "AI_CREDENTIAL_MISSING",
-                "Chưa cấu hình đầy đủ thông số dịch vụ trích xuất ảnh",
-                "Cần cấu hình khóa API và tên mô hình Vision hợp lệ (hoặc dùng khóa AI chính thức cùng miền).");
+                "Chưa cấu hình tường minh thông số cho điểm cuối Vision cũ",
+                "Điểm cuối trích xuất ảnh cũ không tự động kế thừa khóa hay mô hình Chat/Gateway; cần cấu hình đầy đủ AI__VisionBaseUrl, AI__VisionApiKey và AI__VisionModel riêng biệt.");
         }
     }
 

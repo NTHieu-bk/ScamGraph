@@ -49,3 +49,4 @@ Thumbs.db
 # Local internal audit briefs (kept on disk, excluded from public repo)
 /AUDIT_AND_FIX.md
 /docs/AUDIT_FIX_REPORT.md
+/artifacts/

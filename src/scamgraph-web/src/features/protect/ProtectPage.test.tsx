@@ -273,7 +273,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     const combinedText = `${IMAGE_CONTENT_MARKER}\n${extractedContent}`;
 
     let resolveSubmit!: (val: ReporterReportDetail) => void;
-    const legacyExtractSpy = vi.spyOn(apiClient, 'extractImageText');
+    expect('extractImageText' in apiClient).toBe(false);
     const multimodalSpy = vi.spyOn(apiClient, 'submitProtectMultimodal').mockImplementationOnce(
       () => new Promise((res) => { resolveSubmit = res; })
     );
@@ -287,7 +287,6 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
 
     expect(screen.getByTestId('composer-image-preview')).toBeInTheDocument();
     expect(screen.getByText('scam-shot.png')).toBeInTheDocument();
-    expect(legacyExtractSpy).not.toHaveBeenCalled();
     expect(multimodalSpy).not.toHaveBeenCalled();
 
     // Consent & notice explicitly disclose external AI provider transmission and non-complete pre-send visual scan
@@ -305,7 +304,6 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     resolveSubmit(makeDetail('suspicious', 'analyzed', 'rep-img-1', 'active', combinedText));
 
     expect(await screen.findByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeInTheDocument();
-    expect(legacyExtractSpy).not.toHaveBeenCalled();
     expect(multimodalSpy).toHaveBeenCalledTimes(1);
     expect(multimodalSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -333,7 +331,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
       'Tổng đài thông báo hoàn tiền đơn hàng và buộc nộp phí xác minh tới DEMO_ACCOUNT_IMG_02.';
     const expectedCombined = `${USER_CONTEXT_MARKER}\n${userQuestion}\n\n${IMAGE_CONTENT_MARKER}\n${imageTranscript}`;
 
-    const legacyExtractSpy = vi.spyOn(apiClient, 'extractImageText');
+    expect('extractImageText' in apiClient).toBe(false);
     const multimodalSpy = vi.spyOn(apiClient, 'submitProtectMultimodal').mockResolvedValueOnce(
       makeDetail('suspicious', 'analyzed', 'rep-comb-1', 'active', expectedCombined)
     );
@@ -349,7 +347,6 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     fireEvent.click(screen.getByTestId('composer-submit-button'));
 
     expect(await screen.findByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeInTheDocument();
-    expect(legacyExtractSpy).not.toHaveBeenCalled();
     expect(multimodalSpy).toHaveBeenCalledTimes(1);
     expect(multimodalSpy).toHaveBeenCalledWith(
       expect.objectContaining({

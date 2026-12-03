@@ -1322,12 +1322,13 @@ public sealed class ReportAnalysisWorkflowService(
         var groundedIndicators = new List<IndicatorEvidenceDto>();
         foreach (var ind in (raw.Indicators ?? []).Take(10))
         {
-            if (string.IsNullOrWhiteSpace(ind.Kind)) continue;
+            var safeKind = SanitizeAndRedactAiText(ind.Kind, 64);
+            if (string.IsNullOrWhiteSpace(safeKind)) continue;
             var span = RedactionAndEntityService.ResolveUniqueQuoteSpan(sourceText, ind.Quote);
             if (span is { } validSpan)
             {
                 groundedIndicators.Add(new IndicatorEvidenceDto(
-                    ind.Kind.Trim(),
+                    safeKind,
                     sourceText.Substring(validSpan.Start, validSpan.Length),
                     validSpan.Start,
                     validSpan.Length,
@@ -1339,12 +1340,12 @@ public sealed class ReportAnalysisWorkflowService(
         return new ExtractionSchemaDto(
             "1",
             suspectedType,
-            TrimBound(raw.ClaimedRole, 80),
-            TrimBound(raw.RequestedAction, 80),
-            SanitizeList(raw.BehaviorSteps, 10, 64),
+            SanitizeAndRedactAiText(raw.ClaimedRole, 80),
+            SanitizeAndRedactAiText(raw.RequestedAction, 80),
+            SanitizeAndRedactAiList(raw.BehaviorSteps, 10, 64),
             groundedIndicators,
-            SanitizeList(raw.Exclusions, 8, 120),
-            SanitizeList(raw.Unknowns, 8, 120));
+            SanitizeAndRedactAiList(raw.Exclusions, 8, 120),
+            SanitizeAndRedactAiList(raw.Unknowns, 8, 120));
     }
 
     internal static ExtractionSchemaDto ValidateAndGroundMultimodalExtraction(
@@ -1376,7 +1377,8 @@ public sealed class ReportAnalysisWorkflowService(
         var groundedIndicators = new List<IndicatorEvidenceDto>();
         foreach (var ind in (raw.Indicators ?? []).Take(10))
         {
-            if (string.IsNullOrWhiteSpace(ind.Kind) || string.IsNullOrWhiteSpace(ind.Quote)) continue;
+            var safeKind = SanitizeAndRedactAiText(ind.Kind, 64);
+            if (string.IsNullOrWhiteSpace(safeKind) || string.IsNullOrWhiteSpace(ind.Quote)) continue;
 
             (int Start, int Length)? resolvedSpan = null;
             string? resolvedSource = null;
@@ -1426,10 +1428,10 @@ public sealed class ReportAnalysisWorkflowService(
             if (resolvedSpan is { } validSpan)
             {
                 var exactSlice = canonicalRedactedText.Substring(validSpan.Start, validSpan.Length);
-                if (groundedIndicators.All(g => !(g.SpanStart == validSpan.Start && g.SpanLength == validSpan.Length && g.Kind == ind.Kind.Trim())))
+                if (groundedIndicators.All(g => !(g.SpanStart == validSpan.Start && g.SpanLength == validSpan.Length && g.Kind == safeKind)))
                 {
                     groundedIndicators.Add(new IndicatorEvidenceDto(
-                        ind.Kind.Trim(),
+                        safeKind,
                         exactSlice,
                         validSpan.Start,
                         validSpan.Length,
@@ -1439,7 +1441,7 @@ public sealed class ReportAnalysisWorkflowService(
             }
         }
 
-        var unknowns = SanitizeList(raw.Unknowns, 8, 120);
+        var unknowns = SanitizeAndRedactAiList(raw.Unknowns, 8, 120);
         if (raw.ImagePartialRead == true &&
             !unknowns.Any(u => u.Contains("mờ", StringComparison.OrdinalIgnoreCase) || u.Contains("partial", StringComparison.OrdinalIgnoreCase)))
         {
@@ -1449,16 +1451,16 @@ public sealed class ReportAnalysisWorkflowService(
             }
         }
 
-        var visualObservations = SanitizeList(raw.VisualObservations, 6, 160);
+        var visualObservations = SanitizeAndRedactAiList(raw.VisualObservations, 6, 160);
 
         return new ExtractionSchemaDto(
             "1",
             suspectedType,
-            TrimBound(raw.ClaimedRole, 80),
-            TrimBound(raw.RequestedAction, 80),
-            SanitizeList(raw.BehaviorSteps, 10, 64),
+            SanitizeAndRedactAiText(raw.ClaimedRole, 80),
+            SanitizeAndRedactAiText(raw.RequestedAction, 80),
+            SanitizeAndRedactAiList(raw.BehaviorSteps, 10, 64),
             groundedIndicators,
-            SanitizeList(raw.Exclusions, 8, 120),
+            SanitizeAndRedactAiList(raw.Exclusions, 8, 120),
             unknowns,
             InputModality: inputModality,
             VisualObservations: visualObservations.Count > 0 ? visualObservations : null,
@@ -1499,7 +1501,8 @@ public sealed class ReportAnalysisWorkflowService(
 
             if (validatedCitations.All(x => x.Card.VersionId != matchedCard.VersionId))
             {
-                validatedCitations.Add(new CitedCardClaim(matchedCard, TrimBound(claim.MatchReason, 300) ?? "Tương đồng cấu trúc hành vi đã kiểm chứng."));
+                var safeReason = SanitizeAndRedactAiText(claim.MatchReason, 300) ?? "Tương đồng cấu trúc hành vi đã kiểm chứng.";
+                validatedCitations.Add(new CitedCardClaim(matchedCard, safeReason));
             }
         }
 
@@ -1517,6 +1520,8 @@ public sealed class ReportAnalysisWorkflowService(
         var verifiedIndicators = new List<IndicatorEvidenceDto>();
         foreach (var ind in (raw.MatchedIndicators ?? []).Take(10))
         {
+            var safeKind = SanitizeAndRedactAiText(ind.Kind, 64);
+            if (string.IsNullOrWhiteSpace(safeKind)) continue;
             (int Start, int Length)? resolvedSpan = RedactionAndEntityService.ResolveUniqueQuoteSpan(sourceText, ind.Quote);
             string? evidenceSource = null;
 
@@ -1554,7 +1559,7 @@ public sealed class ReportAnalysisWorkflowService(
             if (resolvedSpan is { } validSpan)
             {
                 verifiedIndicators.Add(new IndicatorEvidenceDto(
-                    ind.Kind.Trim(),
+                    safeKind,
                     sourceText.Substring(validSpan.Start, validSpan.Length),
                     validSpan.Start,
                     validSpan.Length,
@@ -1563,7 +1568,7 @@ public sealed class ReportAnalysisWorkflowService(
             }
         }
 
-        var advice = SanitizeList(raw.Advice, 6, 240);
+        var advice = SanitizeAndRedactAiList(raw.Advice, 6, 240);
         if (advice.Count == 0)
         {
             advice = ["Xác minh thông tin trực tiếp qua kênh chính thức độc lập trước khi thực hiện giao dịch."];
@@ -1572,13 +1577,13 @@ public sealed class ReportAnalysisWorkflowService(
         var exclusionChecks = (raw.ExclusionChecks ?? [])
             .Take(8)
             .Select(e => new ExclusionCheckDto(
-                TrimBound(e.Condition, 160) ?? "Điều kiện loại trừ",
+                SanitizeAndRedactAiText(e.Condition, 160) ?? "Điều kiện loại trừ",
                 e.Status is "matched" or "not_matched" or "unknown" ? e.Status : "unknown",
-                TrimBound(e.Rationale, 300) ?? string.Empty))
+                SanitizeAndRedactAiText(e.Rationale, 300) ?? string.Empty))
             .ToList();
 
         var effectiveRiskLevel = raw.RiskLevel;
-        var unknowns = SanitizeList(raw.Unknowns, 8, 140);
+        var unknowns = SanitizeAndRedactAiList(raw.Unknowns, 8, 140);
 
         // Safety invariant: never conclude no_clear_indicators solely because parts of the image were unreadable
         if (extractionContext?.ImagePartialRead == true &&
@@ -1592,9 +1597,11 @@ public sealed class ReportAnalysisWorkflowService(
             }
         }
 
+        var safeSummary = SanitizeAndRedactAiText(raw.Summary, 600) ?? "Đã hoàn tất phân tích rủi ro.";
+
         return new ValidatedAssessmentBundle(
             effectiveRiskLevel,
-            TrimBound(raw.Summary, 600)!,
+            safeSummary,
             verifiedIndicators,
             exclusionChecks,
             unknowns,
@@ -1768,23 +1775,46 @@ public sealed class ReportAnalysisWorkflowService(
         return "superseded";
     }
 
+    private static readonly RedactionAndEntityService OutputRedactor = new();
+
+    private static string? SanitizeAndRedactAiText(string? input, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return null;
+        var trimmed = input.Trim();
+        var redaction = OutputRedactor.ValidateAndRedact(trimmed, int.MaxValue);
+        if (redaction.IsRejectedSensitive)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                redaction.RejectionCode ?? "SENSITIVE_SECRET_DETECTED",
+                "Phát hiện dữ liệu nhạy cảm trong phản hồi phân tích",
+                redaction.RejectionMessage ?? "Nội dung chứa dữ liệu nhạy cảm dạng OTP, mật khẩu hoặc số thẻ thanh toán. Vui lòng chỉ sử dụng dữ liệu giả lập ẩn danh.");
+        }
+        return TrimBound(redaction.RedactedText, maxLen);
+    }
+
+    private static List<string> SanitizeAndRedactAiList(IReadOnlyList<string>? items, int maxItems, int maxLen)
+    {
+        if (items is null) return [];
+        var results = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var sanitized = SanitizeAndRedactAiText(item, maxLen);
+            if (!string.IsNullOrWhiteSpace(sanitized) && seen.Add(sanitized))
+            {
+                results.Add(sanitized);
+                if (results.Count >= maxItems) break;
+            }
+        }
+        return results;
+    }
+
     private static string? TrimBound(string? input, int maxLen)
     {
         if (string.IsNullOrWhiteSpace(input)) return null;
         var t = input.Trim();
         return t.Length <= maxLen ? t : t[..maxLen];
-    }
-
-    private static List<string> SanitizeList(IReadOnlyList<string>? items, int maxItems, int maxLen)
-    {
-        if (items is null) return [];
-        return items
-            .Select(x => TrimBound(x, maxLen))
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(x => x!)
-            .Distinct(StringComparer.Ordinal)
-            .Take(maxItems)
-            .ToList();
     }
 
     private static int? SumNullable(params int?[] values)

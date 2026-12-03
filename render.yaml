@@ -64,6 +64,8 @@ services:
         value: "true"
       - key: Features__ImageInputEnabled
         value: "true"
+      - key: Features__LegacyImageOcrEndpointEnabled
+        value: "false"
       - key: Discovery__PatternCoverageThreshold
         value: "0.75"
       - key: Discovery__AlgorithmVersion

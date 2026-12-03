@@ -341,13 +341,17 @@ v1.MapPost("/protect/submit", async (HttpContext http, ReportAnalysisWorkflowSer
     })
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(InputValidationService.MaxRequestBodyBytes));
 
-// Optional Legacy Image Text Extraction (kept temporarily for compatibility/rollback; primary Protect path uses /protect/submit native multimodal)
-v1.MapPost("/inputs/image/extract", async (HttpContext http, ImageInputService svc, CancellationToken ct) =>
+// Optional Legacy Image Text Extraction (disabled by default; primary Protect path uses /protect/submit native multimodal)
+v1.MapPost("/inputs/image/extract", async (HttpContext http, ImageInputService svc, IOptions<FeatureFlagsOptions> flagsOpts, CancellationToken ct) =>
     {
-        var maxBodyFeature = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-        if (maxBodyFeature is { IsReadOnly: false })
+        var flags = flagsOpts.Value;
+        if (flags.ImageInputEnabled && flags.LegacyImageOcrEndpointEnabled)
         {
-            maxBodyFeature.MaxRequestBodySize = InputValidationService.MaxRequestBodyBytes;
+            var maxBodyFeature = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (maxBodyFeature is { IsReadOnly: false })
+            {
+                maxBodyFeature.MaxRequestBodySize = InputValidationService.MaxRequestBodyBytes;
+            }
         }
         return Results.Ok(await svc.ExtractFromMultipartAsync(http, ct));
     })

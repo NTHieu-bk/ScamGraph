@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using ScamGraph.Api.Contracts;
 using ScamGraph.Api.Features.Inputs;
 using ScamGraph.Api.Infrastructure.Ai;
@@ -123,10 +124,21 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
         Assert.NotEqual(DomainStates.DiscoveryCoverageStatus.CoveredByExistingKnowledge, esimCandidate!.CoverageStatus);
         Assert.True(esimCandidate.MemberCount >= 3);
 
-        // Grab an imported report ID to verify cross-workspace isolation against Workspace B
+        // Grab an imported report ID to verify zero fabricated PatternRefs, clear summary provenance, and cross-workspace isolation
         var reportsA = await sessionA.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports?pageSize=20");
         Assert.Equal(15, reportsA.TotalCount);
         var firstReportIdA = reportsA.Items[0].ReportId;
+        var firstDetailA = await sessionA.GetJsonAsync<AnalystReportDetailResponse>($"/api/v1/reports/{firstReportIdA}");
+        Assert.StartsWith("[Tóm tắt biên soạn cho vụ việc mẫu", firstDetailA.Assessment?.Summary ?? string.Empty, StringComparison.Ordinal);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+            var fabricatedRefs = await db.AnalysisPatternRefs.CountAsync(r => r.WorkspaceId == wsA.WorkspaceId);
+            Assert.Equal(0, fabricatedRefs);
+            var llmModels = await db.Analyses.Where(a => a.WorkspaceId == wsA.WorkspaceId).Select(a => a.LlmModel).Distinct().ToListAsync();
+            Assert.All(llmModels, m => Assert.Contains("guided-fixture", m ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+        }
 
         await sessionB.SwitchRoleAsync("analyst");
         var reportsB = await sessionB.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports");
@@ -140,13 +152,39 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task M5ImageExtract_Enforces_Validation_Privacy_MetadataStrip_Cap_Flags_And_Secrets()
+    public async Task M5ImageExtract_LegacyEndpoint_DisabledByDefault_And_EnforcesGuardsWhenExplicitlyEnabled()
     {
-        using var client = new ProductTestClient(_factory);
-        await client.CreateWorkspaceAsync();
-
         var validPngLarge = CreateHighEntropyPng(240, 240);
         Assert.True(validPngLarge.Length > 65_536, $"Expected > 64 KB test PNG, got {validPngLarge.Length} bytes.");
+        var validJpeg = CreateValidJpegWithApp1Exif(120, 90);
+
+        // 0. By default (Features:ImageInputEnabled=true, LegacyImageOcrEndpointEnabled=false), legacy /inputs/image/extract returns 404 FEATURE_DISABLED
+        using (var defaultClient = new ProductTestClient(_factory))
+        {
+            await defaultClient.CreateWorkspaceAsync();
+            using var defaultLegacyResp = await defaultClient.PostImageMultipartAsync(
+                "/api/v1/inputs/image/extract", validJpeg, "blocked.jpg", "image/jpeg", syntheticConfirmed: true);
+            Assert.Equal(HttpStatusCode.NotFound, defaultLegacyResp.StatusCode);
+            Assert.Contains("FEATURE_DISABLED", await defaultLegacyResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        // Spin up explicit opt-in legacy factory to verify rollback safety guards when explicitly enabled
+        var legacyDbPath = Path.Combine(Path.GetTempPath(), $"scamgraph_legacy_img_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var legacyFactory = CreateFactory(new Dictionary<string, string?>
+            {
+                ["Database:Provider"] = "SqliteFallback",
+                ["Database:AutoMigrateOnStartup"] = "true",
+                ["ConnectionStrings:DefaultConnection"] = $"Data Source={legacyDbPath}",
+                ["AI:Mode"] = "mock",
+                ["AI:EmbeddingDimension"] = "64",
+                ["Features:ImageInputEnabled"] = "true",
+                ["Features:LegacyImageOcrEndpointEnabled"] = "true",
+                ["Security:EntityHmacSecret"] = "product-completion-legacy-hmac-2026"
+            });
+            using var client = new ProductTestClient(legacyFactory);
+            await client.CreateWorkspaceAsync();
 
         // 1. Missing CSRF -> 403 Forbidden
         using (var noCsrf = await client.PostImageMultipartAsync("/api/v1/inputs/image/extract", validPngLarge, "sample.png", "image/png", syntheticConfirmed: true, includeCsrf: false))
@@ -176,7 +214,6 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
         }
 
         // 5. Declared image/png containing JPEG bytes -> 422 INVALID_IMAGE
-        var validJpeg = CreateValidJpegWithApp1Exif(120, 90);
         using (var mismatchMime = await client.PostImageMultipartAsync("/api/v1/inputs/image/extract", validJpeg, "spoof.png", "image/png", syntheticConfirmed: true))
         {
             Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatchMime.StatusCode);
@@ -205,7 +242,7 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
 
         // 8. Verify EXIF/APP1 metadata stripping directly via InputValidationService
         Assert.True(ContainsJpegMarker(validJpeg, 0xFF, 0xE1), "Fixture JPEG must carry APP1 EXIF marker before stripping.");
-        var validationSvc = _factory.Services.GetRequiredService<InputValidationService>();
+        var validationSvc = legacyFactory.Services.GetRequiredService<InputValidationService>();
         var cleanedJpeg = validationSvc.ValidateAndStripMetadata(validJpeg, "image/jpeg");
         Assert.Equal("image/jpeg", cleanedJpeg.MimeType);
         Assert.False(ContainsJpegMarker(cleanedJpeg.CleanBytes, 0xFF, 0xE1), "Re-encoded JPEG must strip APP1 EXIF metadata.");
@@ -231,7 +268,7 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
         Assert.Equal(0, reportList.TotalCount);
 
         // 10. Prohibited secret returned by Vision OCR must be rejected without echoing the OTP/PIN
-        var secretMock = _factory.Services.GetRequiredService<DeterministicMockAiServices>();
+        var secretMock = legacyFactory.Services.GetRequiredService<DeterministicMockAiServices>();
         secretMock.CustomImageHandlerForTesting = (_, _) => Task.FromResult(new ImageExtractionAiResult(
             new ImageExtractionAiPayload("Tin nhắn giả: Mã OTP: 482910 để xác thực chuyển tiền.", false, false),
             "mock-vision-v5",
@@ -249,6 +286,11 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
         {
             secretMock.CustomImageHandlerForTesting = null;
         }
+        }
+        finally
+        {
+            TryDeleteFile(legacyDbPath);
+        }
 
         // 11. Feature flag disabled -> 404 FEATURE_DISABLED
         var disabledDbPath = Path.Combine(Path.GetTempPath(), $"scamgraph_img_off_{Guid.NewGuid():N}.db");
@@ -261,6 +303,7 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
                 ["ConnectionStrings:DefaultConnection"] = $"Data Source={disabledDbPath}",
                 ["AI:Mode"] = "mock",
                 ["Features:ImageInputEnabled"] = "false",
+                ["Features:LegacyImageOcrEndpointEnabled"] = "true",
                 ["Security:EntityHmacSecret"] = "product-completion-hmac-off-2026"
             });
             using var disabledClient = new ProductTestClient(disabledFactory);
@@ -430,6 +473,43 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
 
             var countAfterErrorCases = (await client.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports?pageSize=50")).TotalCount;
             Assert.Equal(countBeforeErrorCases, countAfterErrorCases);
+
+            // 8b. Prohibited secret inside AI-generated visualObservations -> 422 SENSITIVE_SECRET_DETECTED, ZERO echo, ZERO persisted reports
+            const string visSecret = "951753";
+            mockAi.CustomMultimodalExtractionHandlerForTesting = _ => Task.FromResult(new ExtractionAiResult(
+                new ExtractionAiPayload(
+                    "1",
+                    DomainStates.SuspectedType.Impersonation,
+                    "CSKH",
+                    "advance_fee",
+                    ["fee_request"],
+                    [new RawIndicatorCandidate("fee_request", "nộp phí", "image_text")],
+                    [],
+                    [],
+                    ObservedImageText: "Yêu cầu nộp phí kích hoạt tại DEMO_ACCOUNT_VIS_SEC.",
+                    VisualObservations: [$"Màn hình hiển thị mã OTP: {visSecret}"],
+                    ImageUnreadable: false,
+                    ImagePartialRead: false),
+                "mock-multimodal-v5",
+                100,
+                50,
+                10));
+            try
+            {
+                using var visSecretResp = await client.PostProtectMultimodalAsync(
+                    text: null, imageBytes: validPng, fileName: "vis-otp.png", mediaType: "image/png", syntheticConfirmed: true, idempotencyKey: "mm-secret-vis-1");
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, visSecretResp.StatusCode);
+                var visBody = await visSecretResp.Content.ReadAsStringAsync();
+                Assert.Contains("SENSITIVE_SECRET_DETECTED", visBody, StringComparison.Ordinal);
+                Assert.DoesNotContain(visSecret, visBody, StringComparison.Ordinal);
+            }
+            finally
+            {
+                mockAi.CustomMultimodalExtractionHandlerForTesting = null;
+            }
+
+            var countAfterVisSecret = (await client.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports?pageSize=50")).TotalCount;
+            Assert.Equal(countBeforeErrorCases, countAfterVisSecret);
             Assert.Equal(0, legacyVisionCalls);
         }
         finally
@@ -468,6 +548,109 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
         finally
         {
             TryDeleteFile(flagDbPath);
+        }
+    }
+
+    [Fact]
+    public async Task Postgres_Migration_GuidedDemo_And_NativeMultimodal_Persistence_Works()
+    {
+        var baseConn = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION");
+        var requirePg = string.Equals(Environment.GetEnvironmentVariable("REQUIRE_POSTGRES_TESTS"), "true", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(baseConn))
+        {
+            if (requirePg)
+            {
+                Assert.Fail("BLOCKED: TEST_POSTGRES_CONNECTION is required when REQUIRE_POSTGRES_TESTS=true.");
+            }
+            return;
+        }
+
+        var dbName = $"scamgraph_pc_{Guid.NewGuid():N}"[..28];
+        var adminBuilder = new NpgsqlConnectionStringBuilder(baseConn) { Database = "postgres" };
+        var testBuilder = new NpgsqlConnectionStringBuilder(baseConn) { Database = dbName };
+        await using (var adminConn = new NpgsqlConnection(adminBuilder.ConnectionString))
+        {
+            await adminConn.OpenAsync();
+            await using var cmd = new NpgsqlCommand($"CREATE DATABASE \"{dbName}\";", adminConn);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await using var pgFactory = CreateFactory(new Dictionary<string, string?>
+            {
+                ["Database:Provider"] = "Postgres",
+                ["Database:AutoMigrateOnStartup"] = "true",
+                ["ConnectionStrings:DefaultConnection"] = testBuilder.ConnectionString,
+                ["AI:Mode"] = "mock",
+                ["AI:EmbeddingDimension"] = "64",
+                ["AI:MinimumSimilarity"] = "0.60",
+                ["Discovery:PatternCoverageThreshold"] = "0.75",
+                ["Discovery:AlgorithmVersion"] = "complete-link-v2",
+                ["Features:DiscoveryEnabled"] = "true",
+                ["Features:DashboardEnabled"] = "true",
+                ["Features:ImageInputEnabled"] = "true",
+                ["Security:EntityHmacSecret"] = "pg-product-completion-hmac-2026",
+                ["Demo:MaxAnalysesPer10Minutes"] = "100",
+                ["Demo:GlobalDailyRequestLimit"] = "500"
+            });
+
+            using (var scope = pgFactory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                var pending = await db.Database.GetPendingMigrationsAsync();
+                Assert.Empty(pending);
+                var applied = (await db.Database.GetAppliedMigrationsAsync()).ToList();
+                Assert.Contains(applied, m => m.Contains("AddReportContentFingerprint", StringComparison.Ordinal));
+            }
+
+            using var client = new ProductTestClient(pgFactory);
+            using var readyResp = await client.GetAsync("/api/v1/health/ready");
+            Assert.Equal(HttpStatusCode.OK, readyResp.StatusCode);
+
+            var ws = await client.CreateWorkspaceAsync();
+            var load = await client.PostJsonAsync<LoadSampleCaseResponse>(
+                "/api/v1/demo/workspaces/current/load-sample-case",
+                new LoadSampleCaseRequest("v5"));
+            Assert.Equal(15, load.ImportedReportCount);
+            Assert.Equal(1, load.ActivePatternCardCount);
+
+            await client.SwitchRoleAsync("analyst");
+            var scan = await client.PostJsonAsync<DiscoveryScanResponse>("/api/v1/discovery/scan", new DiscoveryScanRequest(7));
+            Assert.True(scan.NewCandidateCount >= 1);
+
+            await client.SwitchRoleAsync("reporter");
+            var png = CreateHighEntropyPng(120, 90);
+            using var mmResp = await client.PostProtectMultimodalAsync(
+                text: "[DỮ LIỆU GIẢ LẬP] Người này gửi ảnh hoàn tiền và giục chuyển khoản gấp.",
+                imageBytes: png,
+                fileName: "pg-mm.png",
+                mediaType: "image/png",
+                syntheticConfirmed: true,
+                idempotencyKey: "pg-mm-1");
+            Assert.Equal(HttpStatusCode.OK, mmResp.StatusCode);
+            var mmDetail = await mmResp.Content.ReadFromJsonAsync<ReporterReportDetailResponse>(JsonOpts);
+            Assert.NotNull(mmDetail);
+            Assert.Equal("text_and_image", mmDetail!.Assessment?.InputModality);
+
+            using (var verifyScope = pgFactory.Services.CreateScope())
+            {
+                var db = verifyScope.ServiceProvider.GetRequiredService<ScamGraphDbContext>();
+                Assert.Equal(0, await db.AnalysisPatternRefs.CountAsync(r => r.WorkspaceId == ws.WorkspaceId));
+                var mmReport = await db.Reports.AsNoTracking().FirstAsync(r => r.Id == mmDetail.ReportId);
+                Assert.False(string.IsNullOrWhiteSpace(mmReport.ContentFingerprint));
+                var mmVec = await db.ReportVectors.AsNoTracking().FirstAsync(v => v.ReportId == mmDetail.ReportId);
+                Assert.NotNull(mmVec.Embedding);
+                Assert.Equal(64, mmVec.Dimension);
+            }
+        }
+        finally
+        {
+            NpgsqlConnection.ClearAllPools();
+            await using var adminConn = new NpgsqlConnection(adminBuilder.ConnectionString);
+            await adminConn.OpenAsync();
+            await using var dropCmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{dbName}\" WITH (FORCE);", adminConn);
+            await dropCmd.ExecuteNonQueryAsync();
         }
     }
 

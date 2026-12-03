@@ -258,4 +258,110 @@ public sealed class ProductCompletionUnitTests
         var draftEx = Assert.Throws<ApiProblemException>(() => OpenAiProviderClient.ParseAndValidateDraftPayload(badDraft));
         Assert.Equal("AI_INVALID_SCHEMA", draftEx.ErrorCode);
     }
+
+    [Fact]
+    public void GuidedDemo_ValidateFixtureTextOrThrow_FailsClosed_WithoutEchoingSecret()
+    {
+        var redactor = new RedactionAndEntityService();
+        const string secretOtp = "739104";
+        var ex = Assert.Throws<ApiProblemException>(() =>
+            ScamGraph.Api.Features.Workspaces.WorkspaceDemoService.ValidateFixtureTextOrThrow(
+                redactor,
+                "guided-demo-v5-test",
+                $"Nội dung mẫu lỗi: Mã OTP: {secretOtp} cần chặn.",
+                4000));
+
+        Assert.Equal(500, ex.StatusCode);
+        Assert.Equal("DEMO_FIXTURE_SENSITIVE_REJECTED", ex.ErrorCode);
+        Assert.DoesNotContain(secretOtp, ex.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(secretOtp, ex.Title, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MultimodalAndAssessment_SanitizeAndRedactAllAiFields_And_RejectProhibitedSecrets()
+    {
+        // 1. VisualObservations / ClaimedRole / RequestedAction containing PII must be redacted BEFORE DescriptorBuilder & DB
+        var piiPayload = new ExtractionAiPayload(
+            "1",
+            DomainStates.SuspectedType.Impersonation,
+            "Nhân viên support@victim.example 0912345678",
+            "Truy cập https://evil-portal.example/pay",
+            ["gọi số 0987654321"],
+            [new RawIndicatorCandidate("fee_request", "nộp phí kích hoạt", "image_text")],
+            ["loại trừ liên hệ fraud@bank.example"],
+            ["chưa rõ số 0911223344"],
+            ObservedImageText: "nộp phí kích hoạt",
+            VisualObservations: ["Ảnh có số 0912345678 và link https://phish-visual.example/login"],
+            ImageUnreadable: false,
+            ImagePartialRead: false);
+
+        var grounded = ScamGraph.Api.Features.Reports.ReportAnalysisWorkflowService.ValidateAndGroundMultimodalExtraction(
+            "[NỘI DUNG ĐỌC TỪ ẢNH]\nnộp phí kích hoạt",
+            null,
+            "nộp phí kích hoạt",
+            "image_only",
+            piiPayload);
+
+        Assert.NotNull(grounded.VisualObservations);
+        Assert.Contains("[REDACTED_PHONE]", grounded.VisualObservations![0], StringComparison.Ordinal);
+        Assert.Contains("[REDACTED_EXTERNAL_URL]", grounded.VisualObservations[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("0912345678", grounded.VisualObservations[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("phish-visual.example", grounded.VisualObservations[0], StringComparison.Ordinal);
+
+        var descriptor = DescriptorBuilder.BuildReportDescriptor(grounded);
+        Assert.DoesNotContain("0912345678", descriptor, StringComparison.Ordinal);
+        Assert.DoesNotContain("victim.example", descriptor, StringComparison.Ordinal);
+        Assert.DoesNotContain("evil-portal.example", descriptor, StringComparison.Ordinal);
+
+        // 2. Prohibited secret (OTP/PAN) inside visualObservations or assessment summary/advice must fail closed with 422 & zero echo
+        const string secretPin = "884422";
+        var secretVisualPayload = piiPayload with
+        {
+            VisualObservations = [$"Hiển thị mã OTP: {secretPin} trên màn hình"]
+        };
+
+        var visEx = Assert.Throws<ApiProblemException>(() =>
+            ScamGraph.Api.Features.Reports.ReportAnalysisWorkflowService.ValidateAndGroundMultimodalExtraction(
+                "[NỘI DUNG ĐỌC TỪ ẢNH]\nnộp phí kích hoạt",
+                null,
+                "nộp phí kích hoạt",
+                "image_only",
+                secretVisualPayload));
+        Assert.Equal(422, visEx.StatusCode);
+        Assert.DoesNotContain(secretPin, visEx.Detail, StringComparison.Ordinal);
+
+        var secretSummaryAssessment = new AssessmentAiPayload(
+            DomainStates.RiskLevel.Suspicious,
+            $"Phát hiện yêu cầu nhập mật khẩu: {secretPin} từ ảnh.",
+            [],
+            [],
+            [],
+            [],
+            ["Không chia sẻ thông tin."]);
+        var sumEx = Assert.Throws<ApiProblemException>(() =>
+            ScamGraph.Api.Features.Reports.ReportAnalysisWorkflowService.ValidateAssessmentOutput(
+                "nộp phí kích hoạt",
+                secretSummaryAssessment,
+                [],
+                grounded));
+        Assert.Equal(422, sumEx.StatusCode);
+        Assert.DoesNotContain(secretPin, sumEx.Detail, StringComparison.Ordinal);
+
+        var secretAdviceAssessment = new AssessmentAiPayload(
+            DomainStates.RiskLevel.Suspicious,
+            "Cảnh báo đáng ngờ.",
+            [],
+            [],
+            [],
+            [],
+            [$"Đừng nhập mã PIN: {secretPin} cho bất kỳ ai."]);
+        var advEx = Assert.Throws<ApiProblemException>(() =>
+            ScamGraph.Api.Features.Reports.ReportAnalysisWorkflowService.ValidateAssessmentOutput(
+                "nộp phí kích hoạt",
+                secretAdviceAssessment,
+                [],
+                grounded));
+        Assert.Equal(422, advEx.StatusCode);
+        Assert.DoesNotContain(secretPin, advEx.Detail, StringComparison.Ordinal);
+    }
 }

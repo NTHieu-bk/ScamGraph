@@ -1,8 +1,8 @@
 # ScamGraph V5 — Release & Gate Checklist (`V5_RELEASE_CHECKLIST.md`)
 
-Updated: `2026-12-03T11:55:00Z` (UTC)  
+Updated: `2026-12-03T15:50:00Z` (UTC)  
 Current Branch: `upgrade/scamgraph-v5`  
-Release Readiness Verdict: **`READY_FOR_OWNER_PUSH`** *(Đã hoàn thiện **Product Completion Mode**: Option A+ Discovery, Guided Demo 8 bước, M5 Image Intelligence MVP, Branding & `34/34` unit + `18/18` SQLite integration + `17/17` Vitest + `7/7` Playwright + Live Gemini Rehearsal `PASS`; các benchmark học thuật dư thừa đã dừng `DEFERRED_BY_OWNER`; local Docker PG ghi nhận `BLOCKED`; còn Owner chạy `git push origin upgrade/scamgraph-v5` để Render deploy bản mới & đóng gói hồ sơ M7. Chi tiết tại [`V5_PRODUCT_COMPLETION_REPORT.md`](./V5_PRODUCT_COMPLETION_REPORT.md))*
+Release Readiness Verdict: **`READY_FOR_OWNER_DEPLOY`** *(Đã đóng toàn bộ lỗi Native Multimodal privacy, Guided Demo fail-closed/provenance, legacy Vision lockdown, `38/38` Unit + `27/27` real PostgreSQL 17 + `26/26` Vitest + Linux Docker `200`, và chuẩn bị staging sạch `prepare-clean-submission.mjs`; gateway `1gw.gwai.cloud` ghi nhận `BLOCKED_MODEL_NOT_ALLOWED` `403` cho `gemini-3.8-flash` nên giữ `render.yaml` ở Google Gemini chính thức; còn push & chạy `CONFIRM_LIVE_ACCEPTANCE=true` trên Render + đóng gói M7. Chi tiết tại [`V5_PRODUCT_COMPLETION_REPORT.md`](./V5_PRODUCT_COMPLETION_REPORT.md))*
 
 > Giữ nguyên lịch sử V4 trong [`docs/RELEASE_CHECKLIST.md`](./RELEASE_CHECKLIST.md).
 

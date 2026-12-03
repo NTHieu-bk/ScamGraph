@@ -828,6 +828,34 @@ public sealed class AiAdapterContractTests
         Assert.Equal("insufficient_information", partialAssess.RiskLevel);
     }
 
+    [Fact]
+    public async Task LegacyVisionEndpoint_Never_Inherits_ChatOrGateway_Credentials()
+    {
+        var client = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler((_, _) => throw new InvalidOperationException("HTTP must not be called when explicit Vision credentials are absent!"))),
+            Options.Create(new AiOptions
+            {
+                Provider = "OpenAI",
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://1gw.gwai.cloud/v1",
+                ApiKey = "gateway-chat-key-must-never-leak",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                EmbeddingApiKey = "embed-key",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                Mode = "live"
+                // VisionBaseUrl / VisionApiKey / VisionModel intentionally omitted
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var ex = await Assert.ThrowsAsync<ApiProblemException>(() =>
+            client.ExtractTextFromImageAsync([0x89, 0x50, 0x4E, 0x47], "image/png", CancellationToken.None));
+
+        Assert.Equal(503, ex.StatusCode);
+        Assert.Equal("AI_CREDENTIAL_MISSING", ex.ErrorCode);
+    }
+
     private static HttpResponseMessage JsonOk(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")

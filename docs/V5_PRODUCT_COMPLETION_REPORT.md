@@ -17,12 +17,15 @@ Mục tiêu: Hoàn thiện **ScamGraph V5** theo chỉ đạo **Product Completi
 - **Backend (`POST /api/v1/demo/workspaces/current/load-sample-case`):** Nạp nguyên tử `15` báo cáo tổng hợp thực từ tập Validation V5 (cụm mới `eSIM 5G`, cụm đã biết `CV/CTV`, cặp trùng định danh `DEMO_DEC_VAL_01` tạo `3` `EvidenceLink`, `3` đối chứng lành tính, `2` thiếu thông tin) + `1` thẻ `PAT-001` active với **`0` lượt gọi AI**, bất biến khi bấm lặp lại (idempotent), khóa nguyên tử theo `WorkspaceLockHelper` và không reset hạn mức ngân sách toàn cục.
 - **Frontend (`GuidedJourneyContext`, `GuidedJourneyBar`, `/protect` Banner):** Giao diện chọn 2 hướng ngay trên `/protect` (*"Tự kiểm tra tin nhắn"* / *"Khám phá vụ việc mẫu"*), thanh hướng dẫn 8 bước bám sát thực trạng người dùng, Bước 7 tự điền sẵn biến thể `eSIM` mới để kiểm chứng RAG (không tự động bấm gửi).
 
-### 1.3. M5 Image Intelligence MVP (`Phase C` — Commit `c627d28`)
-- **Backend (`POST /api/v1/inputs/image/extract`, `Features:ImageInputEnabled=true`):** Giới hạn kích thước riêng `2 MiB + 64 KiB` cho riêng endpoint này (giữ nguyên trần `64 KB` Kestrel toàn cục cho mọi API khác); kiểm tra magic bytes PNG/JPEG, header `SKCodec` `≤ 4096×4096 px` / `≤ 12 MP` / `1` khung hình **trước** khi giải mã pixel; re-encode trong RAM bằng `SkiaSharp` `3.116.1` để xóa toàn bộ EXIF/XMP/ICC; bắt buộc `syntheticConfirmed=true`, chặn URL ngoài (`422`), chặn OTP/mật khẩu/thẻ ngay trên text trích xuất không lộ chuỗi nhạy cảm (`422`), **0** tạo báo cáo hay lưu tệp xuống đĩa trước bước người dùng xác nhận.
-- **Frontend (`ImageInput.tsx`, `ExtractedTextReview.tsx`):** Tab **Văn bản / Hình ảnh** trên `/protect`, hỗ trợ kéo-thả / dán ảnh (`Ctrl+V`), dọn `URL.revokeObjectURL`, màn hình kiểm tra & chỉnh sửa chữ trích xuất bắt buộc trước khi gửi `Kiểm tra nội dung đã rà soát với AI`.
+### 1.3. Native Multimodal Protect & Bảo mật Đầu ra (`Phase C` + Commit `c6846c9` + Release Closure)
+- **Unified Native Multimodal (`POST /api/v1/protect/submit`, `Features:ImageInputEnabled=true`):** Tiếp nhận đồng thời **chỉ văn bản**, **chỉ ảnh**, hoặc **văn bản + ảnh** trong **1 multipart request duy nhất** (`2 MiB + 64 KiB` cho riêng endpoint này, giữ nguyên trần `64 KB` toàn cục); giải mã kiểm tra `SKCodec` (từ chối ảnh động và ảnh `IncompleteInput`, giới hạn đồng thời `2` decode, `≤ 4096×4096 px`, `≤ 12 MP`, xóa EXIF/XMP/ICC trong RAM) trước khi gọi AI và xóa sạch buffer ảnh khỏi RAM ngay sau bước extraction.
+- **Native Multimodal Chat Adapter:** Gửi ảnh đã làm sạch và văn bản người dùng nhập cùng một lúc tới Chat API (hỗ trợ `AnthropicMessages` `base64` tool-use và `OpenAiChatCompletions` `image_url`), giảm luồng chính từ `4` xuống `3` calls (`0` gọi Vision OCR riêng), hiển thị riêng `visualObservations` và nguồn bằng chứng `user_text` vs `image_text`.
+- **Khóa chặt điểm cuối Vision cũ & Bảo vệ mọi trường AI sinh:** Điểm cuối dự phòng `/api/v1/inputs/image/extract` mặc định tắt (`Features:LegacyImageOcrEndpointEnabled=false` → `404 FEATURE_DISABLED`) và không bao giờ tự kế thừa khóa/endpoint từ Chat/Gateway (`503 AI_CREDENTIAL_MISSING` nếu thiếu thông số Vision tường minh). Toàn bộ trường AI sinh (`ClaimedRole`, `RequestedAction`, `BehaviorSteps`, `Exclusions`, `Unknowns`, `VisualObservations`, `Summary`, `Advice`, `ExclusionChecks`, `MatchReason`) đều qua `RedactionAndEntityService` chặn bí mật `422` (không echo chuỗi nhạy cảm) và che PII trước `DescriptorBuilder`/DB.
+- **Frontend (`UnifiedProtectComposer.tsx`):** Khung nhập thống nhất hỗ trợ đính kèm, kéo-thả, dán `Ctrl+V` và gửi một chạm không qua bước OCR trung gian.
 
-### 1.4. Branding & Chuẩn hóa Sản phẩm (`Phase D` — Commits `c627d28`)
-- Thêm `public/favicon.svg`, chuẩn hóa `<title>ScamGraph — AI Fraud Intelligence & Protection</title>` + thẻ meta/OG + `RouteTitleUpdater` từng trang (`/protect`, `/workspace`, `/discovery`, `/investigation`, `/patterns`, `/report`), bổ sung ghi chú phân biệt hỗ trợ phân tích tại `CandidateDetail.tsx`.
+### 1.4. Guided Demo Hardening & Branding V5
+- Bổ sung kiểm chứng fail-closed (`ValidateFixtureTextOrThrow` HTTP `500`, không echo bí mật), gỡ bỏ trích dẫn `Similarity = 0.85` biên soạn sẵn trên `guided_demo_fixture_v5.json` (`0` bản ghi `AnalysisPatternRefs` giả tạo khi nạp), và tách rõ provenance giữa trích xuất/vector cache từ phiên live với phần tóm tắt/khuyến nghị biên soạn cho demo.
+- Bổ sung [favicon.svg](file:///d:/ScamGraph/src/scamgraph-web/public/favicon.svg), `<title>`/OG metadata và `RouteTitleUpdater`.
 
 ---
 
@@ -31,14 +34,13 @@ Mục tiêu: Hoàn thiện **ScamGraph V5** theo chỉ đạo **Product Completi
 | Hạng mục | Phạm vi / Điều kiện | Kết quả | Bằng chứng |
 |---|---|---|---|
 | **Build & Package Audit** | `dotnet build ScamGraph.sln -m:1` + `dotnet list ScamGraph.sln package --vulnerable` | **`PASS` (`0` warnings, `0` errors, `0` CVEs)** | Tất cả 4 project `.NET 10` sạch lỗ hổng |
-| **Backend Unit Tests** | `ScamGraph.UnitTests` (`mock` / offline) | **`34/34 PASSED`** (`0` failed, `0` skipped) | Gồm `ProductCompletionUnitTests` (`Option A+`, offline validation fixture, JSON schema guard) |
-| **Backend Integration Tests (SQLite)** | `ScamGraph.IntegrationTests` (non-PG) | **`18/18 PASSED`** | Gồm `ProductCompletionIntegrationTests` (Guided Demo 15 mẫu + isolation + `0` AI; M5 ảnh `>64KB`, EXIF strip, dimension bomb, OTP leak block, flag off) |
-| **Frontend Vitest + Build** | `src/scamgraph-web` (`test` & `tsc -b && vite build`) | **`17/17 PASSED` + Build OK** | Protect, Discovery, Dashboard, StatusBadges |
-| **Playwright E2E (`V4 + V5`)** | `tests/e2e/scamgraph-v4.spec.ts` (frozen) + `scamgraph-v5.spec.ts` (`127.0.0.1:5095`, `AI__Mode=mock`) | **`7/7 PASSED` (`16.6s`)** | V4 E2E + V5 Protect/Mobile 6 viewports + Discovery + Workspace + Guided Demo V5 + M5 Image Upload/Review + `390×844` overflow=`false` |
-| **M5 Vision Live Smoke** | `1` lượt Vision tới Google Gemini `gemini-3.5-flash-lite` | **`PASS_LIVE` (`HTTP 200`)** | [`docs/evidence/m5-vision-smoke.sanitized.json`](./evidence/m5-vision-smoke.sanitized.json) |
-| **Live Gemini V5 Full Product Acceptance (Local Live Rehearsal)** | `scripts/v5-final-public-acceptance.mjs` (`127.0.0.1:5095`, Google Gemini Free Tier `gemini-3.5-flash-lite` + `gemini-embedding-001` `1536`d) | **`PASS` (6/6 nhóm checks đạt)** | [`docs/evidence/v5-local-live-acceptance.sanitized.json`](./evidence/v5-local-live-acceptance.sanitized.json) + 8 ảnh [`docs/screenshots/v5-final/`](./screenshots/v5-final/01-protect-home-desktop.png): Discovery surfaced `1` cụm `eSIM` (`bestSim=0.6728 < 0.75`), Draft → Approve `PAT-002` → Step 7 RAG match → M5 Image OCR `294` ký tự (`DEMO_ACCOUNT_IMG_CHECK01`) → Protect `Khoan chuyển tiền!` → Isolation `404` & CSRF `403` |
-| **Local PostgreSQL (`REQUIRE_POSTGRES_TESTS=true`) & Local Docker Container** | Windows host tại phiên chốt cuối | **`BLOCKED`** | Engine Docker Desktop (`dockerDesktopLinuxEngine` / `C:\Program Files\Docker`) không tồn tại trên máy Windows hiện tại -> `7` test `REQUIRE_POSTGRES_TESTS` bị skip khi chạy cục bộ *(lưu ý: `M1–M4` trước đó từng pass `23/23` trên PG 17 trước khi Docker ngắt; migration `AddReportContentFingerprint` cần kiểm chứng khi deploy lên Neon)* |
-| **Push lên `origin/upgrade/scamgraph-v5` & Nghiệm thu Live bản Render mới** | Triển khai `render.yaml` (`ImageInputEnabled=true`, `PatternCoverageThreshold=0.75`) | **`BLOCKED_ON_OWNER_PUSH`** | `git push` trong phiên agent không tương tác bị chặn vì thiếu chứng thực GitHub (`GCM_INTERACTIVE=never`). URL công khai [`https://scamgraph-v5.onrender.com/api/v1/health/ready`](https://scamgraph-v5.onrender.com/api/v1/health/ready) đang chạy `200 ready` trên commit staging trước (`80ca587`) |
+| **Backend Unit Tests** | `ScamGraph.UnitTests` (`mock` / offline) | **`38/38 PASSED`** (`0` failed, `0` skipped) | Gồm `ProductCompletionUnitTests` & `AiAdapterContractTests` (`Option A+`, multimodal privacy redaction, fail-closed fixture check, legacy Vision isolation) |
+| **Backend Integration Tests (Real PostgreSQL 17 + `pgvector`)** | `REQUIRE_POSTGRES_TESTS=true dotnet test ScamGraph.sln` | **`27/27 PASSED`** (`0` failed, `0` skipped) | Xác minh toàn bộ `27` integration test (gồm `8` PG suites: migration `AddReportContentFingerprint`, `pgvector`, Guided Demo `0` fabricated `AnalysisPatternRefs`, Native Multimodal `text_and_image` persistence) |
+| **Linux Docker Release Image (`Dockerfile`)** | `scamgraph-api:v5-release` (`Mock` / `Testing`) | **`PASS`** | `/health/live=200`, `/health/ready=200`, Linux `SkiaSharp` `POST /api/v1/protect/submit` (`text_and_image`) `= 200`, `/api/v1/inputs/image/extract = 404` |
+| **Frontend Vitest + Build** | `src/scamgraph-web` (`test` & `tsc -b && vite build`) | **`26/26 PASSED` + Build OK (`2.63s`)** | Protect Multimodal (`16` tests), Discovery (`4`), Dashboard (`3`), StatusBadges (`3`) |
+| **Playwright E2E (`V4 + V5`)** | `tests/e2e/scamgraph-v4.spec.ts` (frozen) + `scamgraph-v5.spec.ts` (`AI__Mode=mock`) | **`PASSED` tại `c6846c9`** | V4 E2E + V5 Protect Multimodal + Guided Demo + Workspace + Discovery |
+| **Gateway Native Multimodal Smoke (`1gw.gwai.cloud`)** | `scripts/multimodal-gateway-smoke.mjs` (`gemini-3.8-flash`, `AnthropicMessages`) | **`BLOCKED_MODEL_NOT_ALLOWED` (`HTTP 403`)** | [`docs/evidence/m6-gateway-multimodal-smoke.sanitized.json`](./evidence/m6-gateway-multimodal-smoke.sanitized.json): `model_not_allowed` cho `gemini-3.8-flash` với API key hiện có; **không tự fallback**, giữ `render.yaml` ở Google Gemini chính thức để tránh làm gãy public web |
+| **Public Acceptance trên bản Render mới** | `CONFIRM_LIVE_ACCEPTANCE=true node scripts/v5-final-public-acceptance.mjs` | **`PENDING_OWNER_DEPLOY`** | Đã sửa chặt script (`CONFIRM_LIVE_ACCEPTANCE=true`, strict status, cite + revoke + post-revoke + combined `text_and_image` + unconditional isolation); chờ push/sync ENV trên Render Dashboard |
 
 ---
 
@@ -56,21 +58,22 @@ Theo **Owner Directive — Product Completion Mode**, toàn bộ benchmark học
 
 ## 4. Việc Chủ Dự án Cần Làm Để Mở Khóa Render Deploy & Nộp Bài MoMo Techday (`M7`)
 
-1. **Đẩy nhánh đã hoàn tất lên GitHub (kích hoạt Render tự build & migration Neon PostgreSQL `AddReportContentFingerprint`):**
+1. **Đẩy nhánh lên GitHub & cập nhật Render Environment:**
    ```powershell
    git push origin upgrade/scamgraph-v5
    ```
-   *(Lưu ý: Kiểm tra trên Render Dashboard rằng `Features__ImageInputEnabled=true`, `Discovery__PatternCoverageThreshold=0.75`, `Discovery__AlgorithmVersion=complete-link-v2` đã áp dụng từ `render.yaml` nếu Blueprint không tự sync env).*
-2. **Chạy 1 lần kiểm chứng live trên URL công khai sau khi Render hoàn tất deploy (~3–5 phút):**
+   *(Kiểm tra trên Render Dashboard đã bật `Features__ImageInputEnabled=true`, `Features__LegacyImageOcrEndpointEnabled=false`, `Discovery__PatternCoverageThreshold=0.75`, `Discovery__AlgorithmVersion=complete-link-v2`; chỉ chuyển sang `1gw.gwai.cloud` sau khi khóa gateway hết lỗi `403 model_not_allowed`).*
+2. **Chạy 1 lượt kiểm chứng live trên URL công khai sau khi Render deploy:**
    ```powershell
+   $env:CONFIRM_LIVE_ACCEPTANCE = "true"
    $env:STAGING_URL = "https://scamgraph-v5.onrender.com"
-   $env:OUT_JSON = "docs/evidence/v5-final-public-acceptance.sanitized.json"
    node scripts/v5-final-public-acceptance.mjs
    ```
 3. **Đóng gói hồ sơ nộp bài M7:**
    - Xuất [`docs/V5_PUBLIC_DEMO_GUIDE.md`](./V5_PUBLIC_DEMO_GUIDE.md) ra **PDF tối đa 1 trang A4** có chứa URL công khai `https://scamgraph-v5.onrender.com`.
    - Tạo **Slide PDF (`≤ 10` trang)** và **Video demo sản phẩm thật (`≤ 3` phút)**.
-   - Xuất sạch mã nguồn không gồm `.env` / `bin` / `obj` / `node_modules`:
+   - Tạo gói mã nguồn sạch đã loại bỏ `.env`, `bin`/`obj`/`node_modules`, benchmark log dư thừa:
      ```powershell
-     git archive --format=zip --output=ScamGraph-V5-MoMoTechday.zip HEAD
+     node scripts/prepare-clean-submission.mjs
+     Compress-Archive -Path "artifacts\submission-staging\ScamGraph-V5-Source\*" -DestinationPath "ScamGraph-V5-MoMoTechday.zip" -Force
      ```

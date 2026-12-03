@@ -7,7 +7,6 @@ import type {
   DiscoveryCandidateListItem,
   DiscoveryScanResponse,
   EvidenceCandidate,
-  ImageExtractResponse,
   LoadSampleCaseResponse,
   PagedResponse,
   PatternCardDetail,
@@ -355,21 +354,6 @@ export const apiClient = {
       idempotencyKey: opts.idempotencyKey,
       body: form,
       signal: opts.signal,
-    });
-  },
-
-  async extractImageText(
-    file: File,
-    syntheticConfirmed: boolean,
-    signal?: AbortSignal
-  ): Promise<ImageExtractResponse> {
-    const form = new FormData();
-    form.append('image', file);
-    form.append('syntheticConfirmed', syntheticConfirmed ? 'true' : 'false');
-    return request<ImageExtractResponse>('/inputs/image/extract', {
-      method: 'POST',
-      body: form,
-      signal,
     });
   },
 };

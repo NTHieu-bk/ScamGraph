@@ -74,6 +74,7 @@ public sealed class FeatureFlagsOptions
     public bool DiscoveryEnabled { get; set; } = true;
     public bool DashboardEnabled { get; set; } = true;
     public bool ImageInputEnabled { get; set; } = false;
+    public bool LegacyImageOcrEndpointEnabled { get; set; } = false;
 }
 
 public sealed class DiscoveryOptions

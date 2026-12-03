@@ -26,13 +26,13 @@ public sealed partial class ImageInputService(
 
     public async Task<ImageExtractResponse> ExtractFromMultipartAsync(HttpContext http, CancellationToken ct)
     {
-        if (!_features.ImageInputEnabled)
+        if (!_features.ImageInputEnabled || !_features.LegacyImageOcrEndpointEnabled)
         {
             throw new ApiProblemException(
                 StatusCodes.Status404NotFound,
                 "FEATURE_DISABLED",
-                "Tính năng trích xuất ảnh chưa được bật",
-                "Tính năng Phân tích ảnh chụp màn hình hiện đang tắt theo cấu hình hệ thống.");
+                "Điểm cuối trích xuất ảnh cũ đã tắt",
+                "Luồng chính sử dụng trực tiếp /api/v1/protect/submit đa phương thức; chỉ bật điểm cuối dự phòng này khi cấu hình tường minh cả LegacyImageOcrEndpointEnabled và thông số Vision riêng.");
         }
 
         sessionContext.EnsureAuthenticated();

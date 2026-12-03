@@ -30,7 +30,7 @@ const selectedSpecs = [
   // 3 known DISC_FAM_K01_JOB (covered by active PAT-001)
   { id: 'DISC-VAL-01', group: 'known_job', citePat001: false, summaryVi: 'Dụ làm cộng tác viên chốt đơn ảo thưởng hoa hồng 15%, sau đó yêu cầu nạp tiền mở khóa ví.' },
   { id: 'DISC-VAL-02', group: 'known_job', citePat001: false, summaryVi: 'Tuyển cộng tác viên đánh giá sản phẩm nhận hoa hồng 20%, ép chuyển khoản phí xác minh khi rút tiền.' },
-  { id: 'DISC-VAL-04', group: 'known_job', citePat001: true, summaryVi: 'Kịch bản nhiệm vụ đặt phòng trực tuyến trùng khớp mô thức PAT-001 (cộng tác viên nạp tiền tạm ứng).' },
+  { id: 'DISC-VAL-04', group: 'known_job', citePat001: false, summaryVi: 'Kịch bản nhiệm vụ đặt phòng trực tuyến trùng cấu trúc hành vi với PAT-001 (cộng tác viên nạp tiền tạm ứng).' },
 
   // 3 shared-identifier reports (share DEMO_DEC_VAL_01 -> generates EvidenceLinks while showing bank warning vs suspicious decoys)
   { id: 'DISC-VAL-22', group: 'shared_id_benign_warning', citePat001: false, summaryVi: 'Bản tin cảnh báo chính thức từ ngân hàng liệt kê định danh giả mạo để khách hàng phòng tránh.' },
@@ -96,7 +96,8 @@ const reports = selectedSpecs.map((spec, idx) => {
     fixtureKey: `guided-demo-v5-${spec.id}`,
     sourceRecordId: spec.id,
     group: spec.group,
-    citeActivePattern: spec.citePat001,
+    summaryOrigin: 'curated_demo_note_from_cached_live_extraction',
+    citeActivePattern: false,
     isPatternSourceForPat001: spec.id === 'DISC-VAL-01' || spec.id === 'DISC-VAL-02',
     hoursAgo: 38 - idx * 2,
     redactedText: row.redactedText,
@@ -112,7 +113,7 @@ const reports = selectedSpecs.map((spec, idx) => {
       unknowns: row.extraction.unknowns || []
     },
     riskLevel: row.predictedRiskLevel,
-    assessmentSummary: spec.summaryVi,
+    assessmentSummary: `[Tóm tắt biên soạn cho vụ việc mẫu — trích xuất & vector từ phiên AI thật] ${spec.summaryVi}`,
     exclusionChecks: exclusions,
     advice: buildAdvice(row.predictedRiskLevel),
     embeddingVector: row.rawVector
@@ -121,7 +122,7 @@ const reports = selectedSpecs.map((spec, idx) => {
 
 const fixture = {
   fixtureVersion: 'v5',
-  provenanceNotice: 'Dữ liệu mẫu giả lập đã được chuẩn bị và phân tích trước từ phiên chạy live (0 cuộc gọi AI khi nạp).',
+  provenanceNotice: 'Dữ liệu vụ việc mẫu nạp 0 lượt AI: redactedText, extraction, descriptorText, riskLevel và embeddingVector được giữ từ phiên chạy AI live thật; phần tóm tắt hiển thị, diễn giải loại trừ và khuyến nghị được biên soạn rõ bằng tiếng Việt để minh họa.',
   provenance: {
     chatModelAlias: 'gemini-3.8-flash',
     modelIdentityUnverifiedViaGateway: true,
