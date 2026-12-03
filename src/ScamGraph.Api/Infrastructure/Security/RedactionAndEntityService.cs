@@ -38,7 +38,7 @@ public sealed partial class RedactionAndEntityService
     };
 
     // Explicit synthetic demo tokens allowed for safe matching
-    [GeneratedRegex(@"\bDEMO_ACCOUNT_[A-Z0-9_]{3,40}\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bDEMO_(?:ACCOUNT|DISC|DEC|PREV)_[A-Z0-9_]{2,40}\b", RegexOptions.CultureInvariant)]
     private static partial Regex DemoAccountRegex();
 
     [GeneratedRegex(@"\bDEMO_CONTACT_[A-Z0-9_]{3,40}\b", RegexOptions.CultureInvariant)]

@@ -20,8 +20,10 @@ import ManageSearchRoundedIcon from '@mui/icons-material/ManageSearchRounded';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
+import ExploreOutlinedIcon from '@mui/icons-material/ExploreOutlined';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useSession } from '../../context/SessionContext';
+import { useGuidedJourney } from '../guided/GuidedJourneyContext';
 
 interface ProtectDemoMenuProps {
   open: boolean;
@@ -30,6 +32,7 @@ interface ProtectDemoMenuProps {
 
 export function ProtectDemoMenu({ open, onClose }: ProtectDemoMenuProps) {
   const { session, switchRole, resetWorkspace } = useSession();
+  const guided = useGuidedJourney();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,9 +144,25 @@ export function ProtectDemoMenu({ open, onClose }: ProtectDemoMenuProps) {
                 type="button"
                 variant="contained"
                 fullWidth
-                disabled={busy || !session?.canSwitchToAnalyst}
+                disabled={busy || guided.starting || !session?.canSwitchToAnalyst}
+                startIcon={<ExploreOutlinedIcon />}
+                onClick={async () => {
+                  await guided.startGuidedDemo(() => {
+                    onClose();
+                    navigate('/workspace');
+                  });
+                }}
+              >
+                {guided.starting ? 'Đang nạp vụ việc mẫu…' : 'Khám phá vụ việc mẫu (15 báo cáo)'}
+              </Button>
+              <Button
+                type="button"
+                variant="outlined"
+                fullWidth
+                disabled={busy || guided.starting || !session?.canSwitchToAnalyst}
                 startIcon={<ManageSearchRoundedIcon />}
                 onClick={handleOpenAnalystWorkspace}
+                sx={{ borderColor: '#C4B5FD', color: '#4C1D95', bgcolor: '#FFFFFF' }}
               >
                 Không gian chuyên viên (Demo)
               </Button>

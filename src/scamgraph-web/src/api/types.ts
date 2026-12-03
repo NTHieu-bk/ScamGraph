@@ -303,7 +303,27 @@ export type DiscoveryCandidateStatus =
 export type DiscoveryCoverageStatus =
   | 'below_threshold'
   | 'no_active_cards'
-  | 'available';
+  | 'available'
+  | 'covered_by_existing_knowledge'
+  | 'potential_novel_behavior';
+
+export interface LoadSampleCaseResponse {
+  alreadyLoaded: boolean;
+  fixtureVersion: string;
+  importedReportCount: number;
+  activePatternCardCount: number;
+  candidateEvidenceLinkCount: number;
+  provenanceNotice: string;
+  session: SessionInfo;
+}
+
+export interface ImageExtractResponse {
+  sourceType: string;
+  extractedText: string;
+  requiresUserReview: boolean;
+  warnings: string[];
+  truncated: boolean;
+}
 
 export interface DiscoveryScanRequest {
   lookbackDays?: number;

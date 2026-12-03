@@ -42,11 +42,13 @@ import {
   RiskLevelBadge,
 } from '../components/StatusBadges';
 import { useSession } from '../context/SessionContext';
+import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 
 const VALID_REPORT_FILTERS = new Set(['analyzed', 'pending', 'failed']);
 
 export function InvestigationPage() {
   const { session, switchRole } = useSession();
+  const guided = useGuidedJourney();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -120,8 +122,9 @@ export function InvestigationPage() {
   useEffect(() => {
     if (selectedReportId && isAnalyst) {
       void loadWorkspaceDetail(selectedReportId);
+      guided.markMilestone('evidenceReviewed');
     }
-  }, [selectedReportId, isAnalyst, loadWorkspaceDetail]);
+  }, [selectedReportId, isAnalyst, loadWorkspaceDetail, guided]);
 
   if (!isAnalyst) {
     return (

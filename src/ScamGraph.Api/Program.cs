@@ -236,6 +236,9 @@ v1.MapPost("/demo/role", async (HttpContext http, SwitchRoleRequest req, Workspa
 v1.MapPost("/demo/reset", async (HttpContext http, ResetWorkspaceRequest req, WorkspaceDemoService svc, CancellationToken ct) =>
     Results.Ok(await svc.ResetWorkspaceAsync(http, req, ct)));
 
+v1.MapPost("/demo/workspaces/current/load-sample-case", async (HttpContext http, LoadSampleCaseRequest? req, WorkspaceDemoService svc, CancellationToken ct) =>
+    Results.Ok(await svc.LoadSampleCaseAsync(http, req, ct)));
+
 // Reports & Analysis
 v1.MapPost("/reports", async (HttpContext http, SubmitReportRequest req, ReportAnalysisWorkflowService svc, CancellationToken ct) =>
 {

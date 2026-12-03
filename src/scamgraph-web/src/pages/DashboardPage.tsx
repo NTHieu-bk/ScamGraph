@@ -14,9 +14,11 @@ import {
   Typography,
 } from '@mui/material';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import ExploreOutlinedIcon from '@mui/icons-material/ExploreOutlined';
 import { apiClient } from '../api/client';
 import type { DashboardOverviewResponse } from '../api/types';
 import { useSession } from '../context/SessionContext';
+import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 import { MetricsOverview } from '../features/dashboard/MetricsOverview';
 import { IntelligenceBriefing } from '../features/dashboard/IntelligenceBriefing';
 import { ReportTrendChart } from '../features/dashboard/ReportTrendChart';
@@ -24,6 +26,7 @@ import { AnalystTaskQueue } from '../features/dashboard/AnalystTaskQueue';
 
 export function DashboardPage() {
   const { session, sessionVersion } = useSession();
+  const guided = useGuidedJourney();
 
   const [days, setDays] = useState<number>(7);
   const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
@@ -42,6 +45,9 @@ export function DashboardPage() {
         const res = await apiClient.getDashboardOverview(days, signal);
         if (!signal?.aborted) {
           setOverview(res);
+          if (res.period.totalReports > 0 || res.knowledge.activeCards > 0) {
+            guided.markMilestone('workspaceVisited');
+          }
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -142,6 +148,29 @@ export function DashboardPage() {
         </Stack>
       ) : overview ? (
         <Stack spacing={2.25}>
+          {overview.period.totalReports === 0 && overview.knowledge.activeCards === 0 && (
+            <Alert
+              severity="info"
+              variant="outlined"
+              action={
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={guided.starting}
+                  startIcon={<ExploreOutlinedIcon fontSize="small" />}
+                  onClick={() =>
+                    void guided.startGuidedDemo(() => {
+                      void fetchOverview();
+                    })
+                  }
+                >
+                  {guided.starting ? 'Đang nạp…' : 'Nạp vụ việc mẫu (15 báo cáo)'}
+                </Button>
+              }
+            >
+              Workspace hiện đang trống. Bạn có thể nạp nhanh bộ 15 báo cáo mẫu chuẩn bị trước (0 lượt AI) hoặc gửi báo cáo mới tại Protect.
+            </Alert>
+          )}
           <MetricsOverview overview={overview} />
           <IntelligenceBriefing items={overview.briefing} />
           <Grid container spacing={2.25} alignItems="stretch">

@@ -22,6 +22,17 @@ public sealed record SwitchRoleRequest(string Role);
 
 public sealed record ResetWorkspaceRequest(bool Confirm, bool SeedDemoFixtures = false);
 
+public sealed record LoadSampleCaseRequest(string? FixtureVersion = "v5");
+
+public sealed record LoadSampleCaseResponse(
+    bool AlreadyLoaded,
+    string FixtureVersion,
+    int ImportedReportCount,
+    int ActivePatternCardCount,
+    int CandidateEvidenceLinkCount,
+    string ProvenanceNotice,
+    SessionInfoResponse Session);
+
 public sealed record SubmitReportRequest(string Text);
 
 public sealed record SubmitReportResponse(

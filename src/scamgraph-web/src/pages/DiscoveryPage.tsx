@@ -8,6 +8,7 @@ import type {
   DiscoveryScanResponse,
 } from '../api/types';
 import { useSession } from '../context/SessionContext';
+import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 import { ScanControls, type DiscoveryFilterStatus } from '../features/discovery/ScanControls';
 import { CandidateList } from '../features/discovery/CandidateList';
 import { CandidateDetail } from '../features/discovery/CandidateDetail';
@@ -22,6 +23,7 @@ const VALID_DISCOVERY_FILTERS: ReadonlySet<string> = new Set([
 
 export function DiscoveryPage() {
   const { session, sessionVersion } = useSession();
+  const guided = useGuidedJourney();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -99,7 +101,10 @@ export function DiscoveryPage() {
     apiClient
       .getDiscoveryCandidateDetail(selectedId)
       .then((d) => {
-        if (!cancelled) setDetail(d);
+        if (!cancelled) {
+          setDetail(d);
+          guided.markMilestone('evidenceReviewed');
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -123,6 +128,7 @@ export function DiscoveryPage() {
       const scanRes = await apiClient.scanDiscovery(lookbackDays);
       setLastScan(scanRes);
       setHasScannedOnce(true);
+      guided.markMilestone('discoveryScanned');
       await loadCandidates(scanRes.candidateIds[0] ?? null);
     } catch (err) {
       setPageError(err instanceof Error ? err.message : 'Không thể thực hiện quét Discovery.');
@@ -142,6 +148,7 @@ export function DiscoveryPage() {
         reviewConfirmed,
         reason
       );
+      guided.markMilestone('draftCreated');
       navigate(`/patterns?selected=${created.patternId}`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Không thể tạo bản nháp từ đề xuất.');
@@ -198,6 +205,12 @@ export function DiscoveryPage() {
             loading={loadingList}
             selectedId={selectedId}
             hasScannedOnce={hasScannedOnce}
+            loadingSampleCase={guided.starting}
+            onLoadSampleCase={() =>
+              void guided.startGuidedDemo(() => {
+                void handleScan();
+              })
+            }
             onSelect={(id) => {
               setSelectedId(id);
               setActionError(null);

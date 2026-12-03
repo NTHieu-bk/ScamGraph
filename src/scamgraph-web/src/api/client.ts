@@ -7,6 +7,8 @@ import type {
   DiscoveryCandidateListItem,
   DiscoveryScanResponse,
   EvidenceCandidate,
+  ImageExtractResponse,
+  LoadSampleCaseResponse,
   PagedResponse,
   PatternCardDetail,
   PatternCardListItem,
@@ -49,7 +51,8 @@ async function request<T>(
   options: RequestInit & { idempotencyKey?: string } = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
-  if (options.body && !headers.has('Content-Type')) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -321,6 +324,28 @@ export const apiClient = {
     signal?: AbortSignal
   ): Promise<DashboardOverviewResponse> {
     return request<DashboardOverviewResponse>(`/dashboard/overview?days=${days}`, {
+      signal,
+    });
+  },
+
+  async loadSampleCase(fixtureVersion = 'v5'): Promise<LoadSampleCaseResponse> {
+    return request<LoadSampleCaseResponse>('/demo/workspaces/current/load-sample-case', {
+      method: 'POST',
+      body: JSON.stringify({ fixtureVersion }),
+    });
+  },
+
+  async extractImageText(
+    file: File,
+    syntheticConfirmed: boolean,
+    signal?: AbortSignal
+  ): Promise<ImageExtractResponse> {
+    const form = new FormData();
+    form.append('image', file);
+    form.append('syntheticConfirmed', syntheticConfirmed ? 'true' : 'false');
+    return request<ImageExtractResponse>('/inputs/image/extract', {
+      method: 'POST',
+      body: form,
       signal,
     });
   },

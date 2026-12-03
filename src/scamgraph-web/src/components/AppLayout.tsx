@@ -36,6 +36,7 @@ import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../context/SessionContext';
+import { GuidedJourneyBar } from '../features/guided/GuidedJourneyBar';
 import type { UserRole } from '../api/types';
 
 const SIDEBAR_WIDTH = 248;
@@ -356,6 +357,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </Box>
 
         <Box component="main" sx={{ px: { xs: 1.5, sm: 3 }, py: 2.5, flex: 1, maxWidth: 1360, width: '100%', mx: 'auto' }}>
+          <GuidedJourneyBar />
+
           {error && (
             <Alert
               severity="error"

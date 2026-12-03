@@ -9,6 +9,7 @@ import { ProtectHeader } from './ProtectHeader';
 import { ProtectHistoryDrawer } from './ProtectHistoryDrawer';
 import { ProtectDemoMenu } from './ProtectDemoMenu';
 import { ProtectFooter } from './ProtectFooter';
+import { GuidedJourneyBar } from '../guided/GuidedJourneyBar';
 
 interface ProtectShellContextValue {
   historyItems: ReportListItem[];
@@ -142,6 +143,7 @@ export function ProtectLayout({ children }: { children: React.ReactNode }) {
               px: { xs: 2, sm: 3 },
             }}
           >
+            <GuidedJourneyBar />
             {children}
           </Container>
 

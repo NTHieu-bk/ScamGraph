@@ -36,6 +36,7 @@ import type {
 } from '../api/types';
 import { PatternStateBadge } from '../components/StatusBadges';
 import { useSession } from '../context/SessionContext';
+import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 
 function linesToArray(val: string): string[] {
   return val
@@ -48,6 +49,7 @@ const VALID_PATTERN_FILTERS = new Set(['active', 'draft', 'draft_only', 'revoked
 
 export function PatternsPage() {
   const { session, switchRole } = useSession();
+  const guided = useGuidedJourney();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawStatusParam = (searchParams.get('status') ?? '').toLowerCase();
@@ -238,6 +240,7 @@ export function PatternsPage() {
         hydrateEditor(activeVer);
       }
       await loadCards();
+      guided.markMilestone('patternApproved');
       setFeedback({
         severity: 'success',
         message: `Đã phê duyệt & tạo vector truy xuất RAG cho ${approved.code} (v${activeVer?.versionNo}). Các báo cáo mới từ thời điểm này sẽ đối chiếu tri thức này!`,

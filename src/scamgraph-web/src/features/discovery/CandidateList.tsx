@@ -1,5 +1,6 @@
 import {
   Box,
+  Button,
   Chip,
   List,
   ListItemButton,
@@ -8,6 +9,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import ExploreOutlinedIcon from '@mui/icons-material/ExploreOutlined';
 import type { DiscoveryCandidateListItem } from '../../api/types';
 import { formatCandidateHeading } from './discoveryUtils';
 
@@ -17,6 +19,8 @@ interface CandidateListProps {
   loading: boolean;
   selectedId: string | null;
   hasScannedOnce: boolean;
+  loadingSampleCase?: boolean;
+  onLoadSampleCase?: () => void;
   onSelect: (id: string) => void;
 }
 
@@ -56,6 +60,8 @@ export function CandidateList({
   loading,
   selectedId,
   hasScannedOnce,
+  loadingSampleCase = false,
+  onLoadSampleCase,
   onSelect,
 }: CandidateListProps) {
   return (
@@ -85,8 +91,20 @@ export function CandidateList({
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
             {hasScannedOnce
               ? 'Các báo cáo trong cửa sổ quét hiện chưa tạo thành cụm tối thiểu 3 báo cáo có độ gắn kết cao hoặc đã được bao phủ bởi Pattern Card hiện có.'
-              : 'Nhấn "Quét báo cáo" ở phía trên để phát hiện các nhóm báo cáo có hành vi tương tự nhưng chưa có Pattern Card.'}
+              : 'Nhấn "Quét báo cáo" ở phía trên để phát hiện các nhóm báo cáo có hành vi tương tự chưa được kho tri thức bao phủ.'}
           </Typography>
+          {onLoadSampleCase && (
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={loadingSampleCase}
+              startIcon={<ExploreOutlinedIcon fontSize="small" />}
+              onClick={onLoadSampleCase}
+              sx={{ mt: 1.5, borderColor: '#DDD6FE', color: '#5B21B6', fontWeight: 700, textTransform: 'none' }}
+            >
+              {loadingSampleCase ? 'Đang nạp vụ việc mẫu…' : 'Nạp vụ việc mẫu (15 báo cáo) & Quét'}
+            </Button>
+          )}
         </Box>
       ) : (
         <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

@@ -19,6 +19,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Update="Features\Workspaces\Data\guided_demo_fixture_v5.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="ScamGraph.UnitTests" />
     <InternalsVisibleTo Include="ScamGraph.IntegrationTests" />
     <InternalsVisibleTo Include="ScamGraph.EvalRunner" />

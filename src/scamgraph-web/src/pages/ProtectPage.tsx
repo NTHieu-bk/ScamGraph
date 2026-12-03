@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Skeleton, Stack } from '@mui/material';
+import { Alert, Box, Button, Paper, Skeleton, Stack, Typography } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
+import ExploreOutlinedIcon from '@mui/icons-material/ExploreOutlined';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { ReporterReportDetail } from '../api/types';
 import { useSession } from '../context/SessionContext';
+import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 import { useProtectShell } from '../features/protect/ProtectLayout';
 import {
   isAbortError,
@@ -33,6 +37,8 @@ function generateIdempotencyKey(): string {
 
 export function ProtectPage() {
   const { session, sessionVersion, loading: sessionLoading, error: sessionError } = useSession();
+  const navigate = useNavigate();
+  const guided = useGuidedJourney();
   const {
     setActiveHistoryReportId,
     refreshHistory,
@@ -88,6 +94,26 @@ export function ProtectPage() {
   useEffect(() => {
     return () => abortActiveRequest();
   }, [abortActiveRequest]);
+
+  // Consume Step 7 unseen eSIM variant text when triggered from Guided Journey (never auto-submits!)
+  useEffect(() => {
+    if (!guided.pendingProtectDraftText) return;
+    const preset = guided.pendingProtectDraftText;
+    guided.clearPendingProtectDraftText();
+    setPhase('input');
+    setText(preset);
+    setResult(null);
+    setIsHistoricalResult(false);
+    setDraftPendingReportId(null);
+    setDraftRedactedText(null);
+    setActiveHistoryReportId(null);
+    setRequestError(null);
+    setValidationError(null);
+    setIdempotencyKey(generateIdempotencyKey());
+    requestAnimationFrame(() => {
+      document.getElementById('protect-message-input')?.focus();
+    });
+  }, [guided.pendingProtectDraftText, guided, setActiveHistoryReportId]);
 
   useEffect(() => {
     if (phase === 'result' && result && shouldFocusResultRef.current) {
@@ -242,6 +268,13 @@ export function ProtectPage() {
         setDraftPendingReportId(safe.status === 'failed' ? safe.reportId : null);
         setDraftRedactedText(safe.sourceTextRedacted);
         setIdempotencyKey(generateIdempotencyKey());
+
+        if (safe.status === 'analyzed' && safe.assessment) {
+          guided.markMilestone('protectVariantTested');
+          if (safe.assessment.knowledgeStatus === 'matched' && safe.assessment.patternCitations.length > 0) {
+            guided.markMilestone('ragMatchObserved');
+          }
+        }
       }
 
       shouldFocusResultRef.current = true;
@@ -360,6 +393,64 @@ export function ProtectPage() {
         <Alert severity="error" role="alert">
           {requestError.message}
         </Alert>
+      )}
+
+      {phase === 'input' && guided.startError && (
+        <Alert severity="error" role="alert" onClose={guided.clearError}>
+          {guided.startError}
+        </Alert>
+      )}
+
+      {phase === 'input' && !guided.state.active && session && (
+        <Paper
+          variant="outlined"
+          data-testid="protect-entry-choices"
+          sx={{
+            p: { xs: 1.5, sm: 2 },
+            borderRadius: 3,
+            bgcolor: '#FFFFFF',
+            borderColor: '#E9D5FF',
+          }}
+        >
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.25}
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            justifyContent="space-between"
+          >
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#4C1D95' }}>
+                Chọn trải nghiệm nhanh cho người mới & Ban giám khảo
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Kiểm tra ngay tin nhắn bạn có sẵn, hoặc mở vụ việc mẫu gồm 15 báo cáo giả lập chuẩn bị trước (0 lượt gọi AI khi nạp).
+              </Typography>
+            </Box>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexShrink: 0 }}>
+              <Button
+                type="button"
+                size="small"
+                variant="outlined"
+                startIcon={<ShieldOutlinedIcon fontSize="small" />}
+                onClick={() => document.getElementById('protect-message-input')?.focus()}
+                sx={{ borderColor: '#DDD6FE', color: '#5B21B6', fontWeight: 700, textTransform: 'none', minHeight: 40 }}
+              >
+                Tự kiểm tra tin nhắn
+              </Button>
+              <Button
+                type="button"
+                size="small"
+                variant="contained"
+                disabled={guided.starting}
+                startIcon={<ExploreOutlinedIcon fontSize="small" />}
+                onClick={() => void guided.startGuidedDemo(() => navigate('/workspace'))}
+                sx={{ fontWeight: 700, textTransform: 'none', minHeight: 40 }}
+              >
+                {guided.starting ? 'Đang nạp vụ việc mẫu…' : 'Khám phá vụ việc mẫu'}
+              </Button>
+            </Stack>
+          </Stack>
+        </Paper>
       )}
 
       {phase === 'input' && (

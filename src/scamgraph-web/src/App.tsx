@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, Link as RouterLink } from 'reac
 import { Alert, Button, CssBaseline, Paper, Stack, ThemeProvider, Typography } from '@mui/material';
 import { operateTheme } from './theme';
 import { SessionProvider, useSession } from './context/SessionContext';
+import { GuidedJourneyProvider } from './features/guided/GuidedJourneyContext';
 import { AppLayout } from './components/AppLayout';
 import { ProtectLayout } from './features/protect/ProtectLayout';
 import { ProtectPage } from './pages/ProtectPage';
@@ -149,18 +150,20 @@ export function App() {
   return (
     <BrowserRouter>
       <SessionProvider>
-        <Routes>
-          <Route path="/" element={<HomeRedirect />} />
-          <Route
-            path="/protect"
-            element={
-              <ProtectLayout>
-                <ProtectRouteGuard />
-              </ProtectLayout>
-            }
-          />
-          <Route path="/*" element={<OperationalRoutes />} />
-        </Routes>
+        <GuidedJourneyProvider>
+          <Routes>
+            <Route path="/" element={<HomeRedirect />} />
+            <Route
+              path="/protect"
+              element={
+                <ProtectLayout>
+                  <ProtectRouteGuard />
+                </ProtectLayout>
+              }
+            />
+            <Route path="/*" element={<OperationalRoutes />} />
+          </Routes>
+        </GuidedJourneyProvider>
       </SessionProvider>
     </BrowserRouter>
   );
