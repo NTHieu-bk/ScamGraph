@@ -76,6 +76,13 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
             steps.Add("authority_claim");
             TryAddQuote(redactedText, ["công an", "viện kiểm sát", "cơ quan điều tra", "khóa tài khoản khẩn"], "authority_pressure", indicators);
         }
+        else if (ContainsAny(lower, "esim", "nhà mạng", "hãng viễn thông", "thuê bao", "chuyển đổi sim", "khóa liên lạc", "chặn 2 chiều"))
+        {
+            suspectedType = DomainStates.SuspectedType.Impersonation;
+            claimedRole = "telecom_support";
+            steps.Add("telecom_esim_pressure");
+            TryAddQuote(redactedText, ["esim", "nhà mạng", "hãng viễn thông", "khóa liên lạc", "chặn 2 chiều", "thu hồi số"], "impersonation_target", indicators);
+        }
         else if (ContainsAny(lower, "lợi nhuận cam kết", "đầu tư sinh lời", "sàn quốc tế", "rút vốn cần nộp"))
         {
             suspectedType = DomainStates.SuspectedType.InvestmentRelated;
@@ -91,11 +98,11 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
             TryAddQuote(redactedText, ["mượn gấp", "cấp cứu", "chuyển giúp"], "urgency_pressure", indicators);
         }
 
-        if (ContainsAny(lower, "phí xác minh", "phí kích hoạt", "phí giải ngân", "nộp phí trước", "chuyển khoản phí") && !hasOfficialExclusion)
+        if (ContainsAny(lower, "phí xác minh", "phí kích hoạt", "phí giải ngân", "nộp phí trước", "chuyển khoản phí", "phí đổi sim", "phí chuyển đổi", "phí duy trì số", "phí mở lại") && !hasOfficialExclusion)
         {
             requestedAction = "advance_fee";
             steps.Add("fee_request");
-            TryAddQuote(redactedText, ["phí xác minh", "phí kích hoạt", "phí giải ngân", "nộp phí trước", "chuyển khoản phí"], "advance_fee", indicators);
+            TryAddQuote(redactedText, ["phí xác minh", "phí kích hoạt", "phí giải ngân", "nộp phí trước", "chuyển khoản phí", "phí đổi sim", "phí chuyển đổi", "phí duy trì số"], "advance_fee", indicators);
         }
         else if (ContainsAny(lower, "truy cập cổng", "điền biểu mẫu", ".invalid") && !hasOfficialExclusion)
         {
@@ -357,6 +364,8 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
             list.Add(("SEM_CLUSTER_JOB_TASK", 10.0f));
         if (lower.Contains("impersonation") || lower.Contains("authority_claim") || lower.Contains("authority_pressure") || lower.Contains("urgent_loan"))
             list.Add(("SEM_CLUSTER_IMPERSONATION", 10.0f));
+        if (lower.Contains("esim") || lower.Contains("telecom_esim_pressure"))
+            list.Add(("SEM_CLUSTER_TELECOM_ESIM", 28.0f));
         if (lower.Contains("investment_related") || lower.Contains("guaranteed_return") || lower.Contains("unrealistic_return"))
             list.Add(("SEM_CLUSTER_INVESTMENT", 10.0f));
         if (lower.Contains("external_link") || lower.Contains("unverified_link") || lower.Contains("portal"))

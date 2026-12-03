@@ -374,4 +374,85 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
     await page.getByRole('button', { name: 'Mở menu điều hướng' }).click();
     await expect(page.getByRole('link', { name: 'Kho tri thức' })).toBeVisible();
   });
+
+  test('Guided Demo V5: /protect entry -> 15-report sample -> /discovery novel eSIM -> approve PAT-002 -> Step 7 RAG match + mobile 390x844', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/protect');
+    await expect(page.getByRole('heading', { name: 'An tâm trước mỗi giao dịch.' })).toBeVisible();
+
+    // Load 15-report guided sample case directly from 2-option Protect banner
+    await page.getByRole('button', { name: /Khám phá vụ việc mẫu/i }).click();
+    await expect(page).toHaveURL(/\/workspace$/, { timeout: 15_000 });
+    await expect(page.getByTestId('guided-journey-bar')).toBeVisible();
+    await expect(page.getByText(/Trong 7 ngày qua · 15 đã phân tích/)).toBeVisible({ timeout: 15_000 });
+
+    // Scan Discovery and surface novel eSIM candidate despite active PAT-001
+    await page.getByRole('link', { name: 'Khám phá thủ đoạn mới' }).click();
+    await expect(page).toHaveURL(/\/discovery$/);
+    await page.getByRole('button', { name: 'Quét báo cáo' }).click();
+    await expect(page.getByText(/Đề xuất mới:/)).toBeVisible({ timeout: 15_000 });
+
+    const esimItem = page.locator('li, [role="button"], button').filter({ hasText: /eSIM/i }).first();
+    if (await esimItem.isVisible().catch(() => false)) {
+      await esimItem.click();
+    }
+
+    await page
+      .getByPlaceholder(/Cụm 3 báo cáo cùng mô thức/)
+      .fill('Xác nhận cụm eSIM 5G phát hiện từ bộ dữ liệu mẫu Guided Demo V5.');
+    await page.getByLabel(/Tôi đã đối chiếu bằng chứng trích dẫn nguồn/).check();
+    await page.getByRole('button', { name: 'Rà soát và tạo bản nháp' }).click();
+
+    await expect(page).toHaveURL(/\/patterns\?selected=/, { timeout: 15_000 });
+    await page.getByLabel(/Tôi xác nhận đã đối chiếu các báo cáo nguồn/).check();
+    await page
+      .getByPlaceholder(/Nhập lý do phê duyệt/)
+      .fill('Phê duyệt thẻ Pattern Card mới phát hiện từ Guided Demo.');
+    await page.getByRole('button', { name: /Phê duyệt & Phát hành v1/ }).click();
+    await expect(page.getByText(/Đã phê duyệt & tạo vector truy xuất RAG/)).toBeVisible({ timeout: 15_000 });
+
+    // Trigger Step 7 Guided Journey pre-fill (does NOT auto-submit) -> consent -> analyze unseen variant
+    await page.getByRole('listitem').filter({ hasText: /7\. Thử biến thể mới trên Protect/ }).click();
+    await expect(page).toHaveURL(/\/protect/, { timeout: 15_000 });
+    await expect(page.getByRole('textbox')).toHaveValue(/eSIM/i);
+
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Kiểm tra với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Thủ đoạn tương tự' })).toBeVisible();
+
+    // Mobile 390x844 overflow check with Guided Journey bar present
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+    await page.goto('/workspace');
+    await expect(page.getByRole('heading', { name: 'Tổng quan chống gian lận' })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test('M5 Image Intelligence V5: upload synthetic PNG -> extract -> review/edit -> Protect result + mobile 390x844', async ({
+    page,
+  }) => {
+    const fixturePng = path.resolve(process.cwd(), '../../tests/fixtures/synthetic_chat_scam.png');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/protect');
+
+    await page.getByRole('tab', { name: /Hình ảnh/i }).click();
+    await page.getByTestId('protect-image-file-input').setInputFiles(fixturePng);
+    await page.getByLabel(/Tôi xác nhận đây là ảnh dữ liệu giả lập/).check();
+    await page.getByRole('button', { name: 'Trích xuất văn bản từ ảnh' }).click();
+
+    await expect(page.getByTestId('extracted-text-review')).toBeVisible({ timeout: 15_000 });
+    const reviewBox = page.getByRole('textbox', { name: /Văn bản trích xuất từ ảnh để kiểm tra/i });
+    const currentText = await reviewBox.inputValue();
+    expect(currentText.length).toBeGreaterThan(20);
+    await reviewBox.fill(`${currentText}\n[Đã rà soát thủ công trước khi gửi phân tích]`);
+
+    await page.getByRole('button', { name: 'Kiểm tra nội dung đã rà soát với AI' }).click();
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({ timeout: 20_000 });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+  });
 });
