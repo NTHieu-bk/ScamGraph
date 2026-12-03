@@ -37,9 +37,9 @@ Baseline Commit: `54f4a1c4a79b2a278110de2f55a9523a33d0a4e0` (branch `main`, sync
 | **M2.1** | **ScamGraph Protect — Consumer UX Redesign + M2.1.1 Fixes** (layout & theme tím `#6D28D9` tách biệt, 3-state `Input→Analyzing→Result`, Việt hóa chỉ dấu, History drawer, Demo menu, fix provenance/draft-redaction/entity separation) | M2 | **G2.1** | **`PASS` / `PASS_LIVE`** (Owner duyệt thiết kế & gộp commit M2.1.1 `b9d4554`) |
 | **M3** | **Emerging Scam Discovery** (`complete-link-v1` clustering, `AddDiscoveryCandidates` migration, atomic draft linking, `/discovery` Analyst UI + M3.1 concurrency hardening `6830ad9`) | M2.1 | **G3** | **`PASS` / `PASS_LIVE`** (`25/25` unit, `17/17` PG integration tại `6830ad9`, `14/14` Vitest, `4/4` Playwright E2E, Live Gemini demo [`V5_DISCOVERY_REPORT.md`](./V5_DISCOVERY_REPORT.md)) |
 | **M4** | **Fraud Intelligence Workspace** (`/workspace` dashboard 100% SQL + Analyst Sidebar/Drawer redesign + M1.5 hosting proposal) | M3 | **G4** | **`PASS` / `PASS_LIVE`** (`25/25` unit, `19/19` PG integration, `17/17` Vitest, `5/5` Playwright V4+V5 E2E, Live Gemini Docker [`V5_WORKSPACE_REPORT.md`](./V5_WORKSPACE_REPORT.md)) |
-| **M5** | **Multimodal Screenshot Input** (tùy chọn, feature-flagged, 2 MiB endpoint cap) | M2 (sau M3/M4) | **G5** | `OPTIONAL / NOT_RUN` |
-| **M6** | Evaluation (Hybrid AI, Discovery/Prevention V5, stability), Judge Onboarding, Security/A11y/Public Closure | M2–M4 (+M5 nếu bật) | **G6** | **`IN_PROGRESS`** *(Chặng 1/4 **`PASS_LIVE`** — Hybrid Provider + Pacing + EvalRunner/M1.4 backlog + Live Docker E2E; chờ duyệt Chặng 2)* |
-| **M7** | Final public HTTPS release, clean `git archive`, PDF/Slide/Video | G1, G2, G3, G4, G6 | **G7** | `BLOCKED` |
+| **M5** | **Multimodal Screenshot Input** (SkiaSharp, `≤ 2 MiB`, gỡ EXIF, review bắt buộc) | M2–M4 | **G5** | **`PASS_LOCAL_LIVE`** *(chờ Owner push Render)* |
+| **M6 / Product Completion** | Core fixes Option A+, Guided Demo 8 bước, Branding, Test suites, Live Gemini rehearsal; academic sweeps `DEFERRED_BY_OWNER` | M2–M5 | **G6** | **`PASS_PRODUCT_SCOPE`** *(chi tiết [`V5_PRODUCT_COMPLETION_REPORT.md`](./V5_PRODUCT_COMPLETION_REPORT.md))* |
+| **M7** | Final public HTTPS rollout (sau `git push` của Owner), clean `git archive`, PDF 1-A4/Slide/Video | G1–G6 | **G7** | **`BLOCKED`** *(chờ Owner push & M7 media)* |
 
 ---
 

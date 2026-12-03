@@ -1,0 +1,68 @@
+{
+  "baseUrl": "http://127.0.0.1:5095",
+  "executedAtUtc": "2026-12-03T11:52:20.762Z",
+  "overallStatus": "PASS",
+  "coldStartOrWarmReadyMs": 69,
+  "checks": {
+    "health_ready_branding_headers": {
+      "status": "PASS",
+      "liveStatus": 200,
+      "readyStatus": 200,
+      "faviconStatus": 200,
+      "hasTitle": true,
+      "readyLatencyMs": 69
+    },
+    "protect_entry_and_flags": {
+      "status": "PASS",
+      "aiMode": "live",
+      "features": {
+        "protectEnabled": true,
+        "discoveryEnabled": true,
+        "dashboardEnabled": true,
+        "imageInputEnabled": true
+      },
+      "mobileOverflow": false,
+      "workspaceDisplayId": "WS-5DA24C"
+    },
+    "guided_demo_zero_ai_workspace_and_discovery": {
+      "status": "PASS",
+      "totalReportsInPeriod": 15,
+      "activeCards": 1,
+      "pendingDiscoveryCandidates": 1,
+      "topCandidateCoverageStatus": "below_threshold",
+      "topCandidateBestSim": 0.6728143237747519
+    },
+    "closed_loop_draft_approve_step7_rag_live": {
+      "status": "PASS",
+      "firstCandSummary": "4 báo cáo có kịch bản mạo danh gây áp lực khẩn tương đồng cần chuyên viên rà soát (chưa được bao phủ đầy đủ bởi kho tri ",
+      "ragSectionVisible": true
+    },
+    "m5_image_extract_and_protect_live": {
+      "status": "PASS",
+      "extractedCharCount": 294,
+      "hasDemoToken": true,
+      "protectHeading": "Khoan chuyển tiền!"
+    },
+    "workspace_isolation_and_csrf_live": {
+      "status": "PASS",
+      "wsBReportCount": 0,
+      "crossWorkspaceReadStatus": 404,
+      "missingCsrfStatus": 403
+    }
+  },
+  "deferredResearch": {
+    "status": "DEFERRED_BY_OWNER",
+    "reason": "Owner Product Completion Mode directive stopped large academic benchmarks, stability repetitions, and threshold sweeps."
+  },
+  "screenshots": [
+    "docs/screenshots/v5-final/01-protect-home-desktop.png",
+    "docs/screenshots/v5-final/02-protect-home-mobile.png",
+    "docs/screenshots/v5-final/03-workspace-guided-overview.png",
+    "docs/screenshots/v5-final/04-discovery-novel-esim.png",
+    "docs/screenshots/v5-final/05-patterns-approved-pat002.png",
+    "docs/screenshots/v5-final/06-guided-step7-rag-match.png",
+    "docs/screenshots/v5-final/07-image-extract-review.png",
+    "docs/screenshots/v5-final/08-protect-result-from-image.png"
+  ],
+  "errors": []
+}

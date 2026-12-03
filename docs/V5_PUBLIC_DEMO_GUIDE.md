@@ -1,34 +1,30 @@
-# ScamGraph V5 — Hướng dẫn Trải nghiệm Public Demo (`V5_PUBLIC_DEMO_GUIDE.md`)
+# ScamGraph V5 — Hướng dẫn Trải nghiệm (1 Trang A4)
 
-Ngày cập nhật: `2026-11-29`  
-URL Công khai HTTPS: **`https://scamgraph-v5.onrender.com`**  
-Hạ tầng miễn phí (`\$0`): **Render Free Web Service** (`1` Docker container, `512 MB` RAM, Singapore) + **Neon Free PostgreSQL 17 (`pgvector`)** + **Google Gemini Free Tier** (`gemini-3.5-flash-lite` + `gemini-embedding-001`, hạn mức dự án AI Studio **`15 RPM` / `250K TPM` / `500 RPD`**).
+**ScamGraph — Learn from every scam. Protect the next human.**  
+**URL Demo Công khai:** **`https://scamgraph-v5.onrender.com`**
 
----
-
-## 1. Quy tắc An toàn & Phạm vi Bản Demo Công khai
-
-- **Chỉ sử dụng dữ liệu tổng hợp / giả lập:** Toàn bộ nội dung kiểm tra nên là tin nhắn mẫu hoặc dữ liệu đã ẩn danh (ví dụ `DEMO_ACCOUNT_*`, `*.invalid`). Tuyệt đối **không nhập mật khẩu, mã OTP, số tài khoản/CCCD thật hay dữ liệu cá nhân thật** (hệ thống tự động chặn HTTP `422` với khóa bí mật/OTP nhạy cảm).
-- **Mô phỏng vai trò (Simulated Role Switching):** Tính năng chuyển giữa **Người báo cáo (Reporter)** và **Chuyên viên (Analyst)** trong cùng workspace chỉ phục vụ việc trải nghiệm vòng khép kín *Protect → Discovery → Pattern Card → RAG*, **không phải hệ thống xác thực nhân sự ngân hàng/ví điện tử thật**.
-- **Cách ly giữa các người dùng / Ban giám khảo:** Mỗi trình duyệt / phiên ẩn danh tạo một workspace riêng (`WS-...`) lưu trên Neon PostgreSQL trong tối đa `24` giờ (dữ liệu quá hạn sẽ được dọn tự động định kỳ); báo cáo của phiên này hoàn toàn cô lập (`404`) với mọi workspace khác.
-- **Lưu ý Cold-Start & Hạn mức Demo Công khai (`\$0`):**
-  - Container trên Render Free tự tạm dừng sau `15 phút` không có truy cập; lượt mở đầu tiên có thể mất ~`30–60 giây` (bộ phận trình bày nên truy cập `https://scamgraph-v5.onrender.com/api/v1/health/ready` trước `1–2 phút`).
-  - Bảo vệ quota Free Tier: tối đa **`5` workspace/giờ/IP**, **`6` lượt AI/`10 phút`/workspace**, và trần toàn hệ thống **`30` thao tác AI logic/ngày** (`180` HTTP attempts). Riêng mở **`Tổng quan`** (`/workspace`), xem hồ sơ hay bấm **`Quét báo cáo`** (`/discovery`) tiêu tốn **`0` lượt AI**.
+> **Lưu ý khi mở lần đầu:** Hệ thống chạy trên gói Render Free + Neon PostgreSQL + Google Gemini Free Tier (`\$0`). Nếu trang vừa ngủ sau `15 phút` không có truy cập, lượt mở đầu tiên có thể mất ~`30–50 giây`. Vui lòng chỉ nhập **dữ liệu giả lập/ẩn danh** (`DEMO_ACCOUNT_*`, `*.invalid`), **tuyệt đối không nhập OTP, mật khẩu, số thẻ hay thông tin cá nhân thật**.
 
 ---
 
-## 2. Hai Hành trình Trải nghiệm Chính
+## Cách 1 — Khám phá Trọn vẹn Vòng lặp AI qua Vụ việc Mẫu (`2 phút`)
 
-### Hành trình A — Người dùng cuối (`ScamGraph Protect`: `https://scamgraph-v5.onrender.com/protect`)
-1. Chọn một tình huống mẫu nhanh (hoặc dán tin nhắn giả lập), tích chọn xác nhận dữ liệu giả lập, rồi bấm **`Kiểm tra với AI`**.
-2. Quan sát kết quả theo 3 nhóm dễ hiểu (`Khoan chuyển tiền!` / `Cần kiểm tra thêm` / `Chưa thấy dấu hiệu rõ ràng`), xem phần **Bạn nên làm gì ngay?**, **Chi tiết đáng chú ý trong nội dung** (trích nguyên văn từ văn bản đã che bớt định danh) và mở mục **Xem chi tiết phân tích** nếu muốn xem đối chiếu tri thức.
-3. Mở **Lịch sử** để xem lại các kiểm tra trước trong phiên hiện tại.
+1. Mở **`https://scamgraph-v5.onrender.com/protect`** → chọn thẻ **"Khám phá vụ việc mẫu"** *(nạp sẵn `15` báo cáo giả lập + `1` thẻ tri thức `PAT-001`, tốn **`0` lượt AI**)*.
+2. Quan sát **`Tổng quan`** (`/workspace`): KPI báo cáo, xu hướng `7` ngày và hàng đợi kiểm chứng định danh trùng (`3` liên kết chờ rà soát).
+3. Mở **`Khám phá thủ đoạn mới`** (`/discovery`) → bấm **`Quét báo cáo`** (*`0` lượt AI*): hệ thống tự phát hiện cụm hành vi **eSIM 5G mới** chưa được `PAT-001` bao phủ.
+4. Đối chiếu các trích dẫn nguồn, tích xác nhận rà soát và bấm **`Rà soát và tạo bản nháp`** → chuyển sang **`Kho tri thức`** (`/patterns`) và bấm **`Phê duyệt & Phát hành v1`** cho thẻ mới (`PAT-002`).
+5. Bấm **Bước 7** trên thanh hành trình phía trên để quay về **`/protect`** với một biến thể eSIM chưa từng có trong dữ liệu mẫu → bấm **`Kiểm tra với AI`** để thấy cảnh báo **`Khoan chuyển tiền!`** kèm thẻ **`Thủ đoạn tương tự`** dẫn chiếu đúng `PAT-002`.
 
-### Hành trình B — Chuyên viên Chống Gian lận (`Analyst Workspace`)
-1. Mở menu **Demo** → chọn **`Không gian chuyên viên (Demo)`**.
-2. Tại **`Tổng quan`** (`/workspace`): Theo dõi KPI báo cáo theo kỳ, hàng đợi công việc tồn đọng, biểu đồ xu hướng theo ngày UTC và bản tin việc cần chú ý (*0 lượt gọi AI*).
-3. Để trải nghiệm vòng học tri thức **Discovery → Pattern Card → Protect**:
-   - Gửi và phân tích ít nhất `3` báo cáo cùng kiểu hành vi (ví dụ lừa đảo nhiệm vụ/CTV hoặc hoàn tiền khác định danh) tại **`Tiếp nhận báo cáo`** (`/report`).
-   - Sang **`Khám phá thủ đoạn mới`** (`/discovery`) → bấm **`Quét báo cáo`** (*0 lượt gọi LLM*) → xem cụm hành vi được nhóm xác định (`complete-link-v1`) → bấm **`Đi tới rà soát`** và tạo bản nháp Pattern Card (hoặc chọn trực tiếp hồ sơ tại **`Không gian điều tra`** `/investigation`).
-   - Trên **`Kho tri thức`** (`/patterns`): bản nháp mới luôn ở trạng thái **`draft_only` (chưa tham gia RAG)** cho tới khi chuyên viên kiểm tra điều kiện loại trừ và bấm **`Phê duyệt & Phát hành v1`**.
-   - Quay lại **`Kiểm tra trước giao dịch`** (`/protect`) và gửi một biến thể mới chưa từng có trong nguồn: hệ thống sẽ cảnh báo và hiển thị mục **`Thủ đoạn tương tự`** dẫn chiếu Pattern Card vừa duyệt. Nếu bấm **`Thu hồi thẻ`** trên `/patterns`, tri thức ngừng tham gia RAG nhưng lịch sử trích dẫn cũ vẫn bảo toàn trạng thái `revoked`.
+---
+
+## Cách 2 — Tự Kiểm tra Tin nhắn hoặc Ảnh chụp Màn hình
+
+1. Tại **`https://scamgraph-v5.onrender.com/protect`**, chọn tab **`Văn bản`** (hoặc bấm nhanh một tình huống mẫu có sẵn) **hoặc** chọn tab **`Hình ảnh`**:
+   - Với **Hình ảnh**: tải lên hoặc dán (`Ctrl+V`) ảnh `PNG`/`JPEG` tĩnh (`≤ 2 MiB`), tích xác nhận ảnh giả lập rồi bấm **`Trích xuất văn bản từ ảnh`**.
+   - **Bắt buộc rà soát:** Kiểm tra/chỉnh sửa lại đoạn chữ đọc từ ảnh (hệ thống không tự động gửi hay lưu ảnh gốc lên đĩa) rồi mới bấm **`Kiểm tra nội dung đã rà soát với AI`**.
+2. Đọc kết quả phân tích trực quan (**`Khoan chuyển tiền!`** / **`Cần kiểm tra thêm`** / **`Chưa thấy dấu hiệu rõ ràng`**), xem hướng dẫn **Bạn nên làm gì ngay?** và **Chi tiết đáng chú ý** trích nguyên văn từ nội dung bạn đã gửi.
+3. Mở nút **Demo** trên thanh trên cùng để chuyển sang **`Không gian chuyên viên (Demo)`**, xem đồ thị chứng cứ (`/investigation`) hoặc **`Đặt lại`** để thử một phiên độc lập mới.
+
+---
+
+**Ghi chú minh bạch:** Mọi trình duyệt được cấp một workspace cô lập tối đa `24 giờ`; chuyển vai trò *Người báo cáo / Chuyên viên* là chế độ mô phỏng để trình diễn quy trình bảo vệ người dùng và vận hành tri thức chống gian lận.

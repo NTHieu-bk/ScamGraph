@@ -1,8 +1,8 @@
 # ScamGraph V5 — Báo cáo Triển khai Public Staging HTTPS (`M1.5H`: `V5_STAGING_DEPLOYMENT_REPORT.md`)
 
-Ngày nghiệm thu: `2026-11-29`  
-URL Công khai HTTPS: **`https://scamgraph-v5.onrender.com`**  
-Trạng thái Gate **`G1`**: **`CONDITIONALLY_ACCEPTED`** *(Chủ dự án đã chấp thuận bản triển khai public staging Render Free + Neon PostgreSQL 17 + `pgvector` và cho phép triển khai **M6**; các thiếu sót nghiệm thu `M6.0` — gồm phân loại trạng thái `PASS / FAIL / BLOCKED_BY_QUOTA / NOT_RUN` trong `external-live-acceptance.mjs`, kiểm chứng Discovery cluster thực tế, RAG exclusion sau thu hồi tri thức và Context B sạch hạn mức tạo workspace — được giao đóng dứt điểm tại **M6 Chặng 4**. Gate `G6 = IN_PROGRESS`, `G7 = BLOCKED`)*
+Ngày nghiệm thu staging ban đầu: `2026-11-29` *(Cập nhật Product Completion: `2026-12-03`)*  
+URL Công khai HTTPS: **`https://scamgraph-v5.onrender.com`** *(đang online `200 ready` ở commit `80ca587`; cấu hình bản hoàn thiện V5 đã sẵn sàng trên nhánh `upgrade/scamgraph-v5` chờ Owner chạy `git push origin upgrade/scamgraph-v5` và kiểm chứng lại qua `scripts/v5-final-public-acceptance.mjs`)*  
+Trạng thái Gate **`G1`**: **`CONDITIONALLY_ACCEPTED`** · Gate **`G6`**: **`PASS_PRODUCT_SCOPE`** *(nghiên cứu học thuật `DEFERRED_BY_OWNER`; báo cáo tổng kết tại [`V5_PRODUCT_COMPLETION_REPORT.md`](./V5_PRODUCT_COMPLETION_REPORT.md))* · Gate **`G7`**: **`BLOCKED`** *(chờ Owner push Render & M7 media)*
 
 ---
 

@@ -131,4 +131,15 @@ Status Vocabulary: `NOT_RUN`, `BLOCKED`, `PASS`, `PASS_MOCK`, `PASS_LIVE`, `FAIL
 | Discovery V5 Validation (`36` báo cáo) | `evaluation/results_v5/disc-v5-20261129-132544-validation-live/discovery_metrics.json` | **`live` Hybrid** (`0` scan AI calls) | Cold-Start (`0.78`): **`4/4` cụm** (`PairF1=0.6047`, `Purity=0.8667`, `BenignFalse=0`, `80 ms`); Populated KB (`0.65`): `KnownSuppression=1.0000`, **`NovelRecall=0.0000`** (calibration mismatch trên `gemini-embedding-001`); Repeat & Invalid-vector guards: `PASS`. | **`PASS_LIVE`** (`100%`) |
 | Discovery V5 Held-Out Test (`60` báo cáo, `--frozen-config`) | `evaluation/results_v5/disc-v5-20261129-134253-test-live/discovery_metrics.json` | **`live` Hybrid** (`0` scan AI calls) | Cold-Start (`0.78`): **`7/8` cụm** (**`5/5` novel families!**, `PairF1=0.7586`, `Purity=0.8833`, **`BenignFalse=0`**, `117 ms`); Populated KB (`0.65`): `KnownSuppression=1.0000`, **`NovelRecall=0.0000`** (tái lập y hệt Validation); Repeat & Invalid-vector guards: `PASS`. | **`PASS_LIVE`** (`100%`) |
 | Prevention V5 Held-Out Test `ALL` (`40` mẫu, `--frozen-config`) | `evaluation/results_v5/run-20261129-141605-v5-all-test-live/checkpoint_outcomes.jsonl` | **`live` Hybrid** | `A` (`40/40`, F1=`0.2308`, FPR=`0.1765`), `B` (`40/40`, DecF1=`1.0000`, PessF1=`0.9474`, FPR=`0.0000`, `Err=2`), `C` (`40/40`, DecF1=`1.0000`, PatR@5=`0.8571`/Cond `1.0000`, `Err=3`), `D_NO_CARDS` (`34/40` prefix, DecF1=`1.0000`, FPR=`0.0000`, `Err=4`), `D` (`0/40`). Dừng sạch `QUOTA_STOP` (`3` lỗi `HTTP 429` liên tiếp trên `1gw.gwai.cloud`); Chủ dự án xác nhận chốt Chặng 2 không gọi thêm Chat API. | **`INCOMPLETE_QUOTA_EXHAUSTED`** (~85% checkpoint) |
-| Stability V5 (`12` mẫu × Run 2 & 3) | `evaluation/runner/StabilityEvalRunner.cs` | — | Chặn bởi cùng giới hạn `HTTP 429` trên `1gw.gwai.cloud`; mã nguồn & CLI sẵn sàng chạy nếu quota mở lại. | **`NOT_RUN`** (Quota blocked) |
+| Stability V5 (`12` mẫu × Run 2 & 3) | `evaluation/runner/StabilityEvalRunner.cs` | — | Chặn bởi cùng giới hạn `HTTP 429` trên `1gw.gwai.cloud`; sau đó chuyển **`DEFERRED_BY_OWNER`** theo Product Completion Mode. | **`DEFERRED_BY_OWNER`** |
+
+---
+
+## 5. Kết quả Kiểm thử Product Completion Mode (`2026-12-03`)
+
+Xem tổng hợp đầy đủ và bảng bằng chứng tại [`docs/V5_PRODUCT_COMPLETION_REPORT.md`](./V5_PRODUCT_COMPLETION_REPORT.md):
+- `dotnet list ScamGraph.sln package --vulnerable` → **`0` vulnerable packages**.
+- `dotnet test ScamGraph.sln -m:1` (SQLite mode; PG host Docker unavailable → `BLOCKED` cục bộ) → **`34/34` Unit PASSED (`0` failed, `0` skipped)** + **`18/18` Integration PASSED (`7` PG tests skipped)**.
+- `npm --prefix src/scamgraph-web run test && build && test:e2e` → **`17/17` Vitest** + **`7/7` Playwright E2E (`16.6s`)** (gồm V4 frozen, Guided Demo V5, M5 Image Upload/Review, `390×844` mobile zero overflow).
+- Live Gemini Rehearsal (`scripts/v5-final-public-acceptance.mjs` trên `127.0.0.1:5095` với Google Gemini Free Tier `gemini-3.5-flash-lite` + `gemini-embedding-001`) → **`PASS` (6/6 nhóm checks)**: `docs/evidence/v5-local-live-acceptance.sanitized.json` + 8 ảnh `docs/screenshots/v5-final/`.
+- Render public deploy mới (`render.yaml`) hiện **`BLOCKED_ON_OWNER_PUSH`** chờ Chủ dự án chạy `git push origin upgrade/scamgraph-v5`.
