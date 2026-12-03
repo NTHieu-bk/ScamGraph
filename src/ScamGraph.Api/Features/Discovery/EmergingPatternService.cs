@@ -111,6 +111,7 @@ public sealed class EmergingPatternService(
                 r.Id,
                 AnalysisId = a.Id,
                 r.SourceTextRedacted,
+                r.ContentFingerprint,
                 a.DescriptorText,
                 a.ExtractionJson,
                 a.RiskLevel,
@@ -146,7 +147,8 @@ public sealed class EmergingPatternService(
                 extraction,
                 row.RiskLevel!,
                 rawVec,
-                row.CreatedAt));
+                row.CreatedAt,
+                row.ContentFingerprint));
         }
 
         // 3. Run deterministic clustering & coverage comparison completely OUTSIDE DB lock/transaction

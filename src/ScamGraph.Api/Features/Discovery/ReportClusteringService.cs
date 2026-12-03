@@ -17,7 +17,15 @@ public sealed record DiscoveryReportSnapshotInput(
     ExtractionSchemaDto Extraction,
     string RiskLevel,
     float[]? RawVector,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? ContentFingerprint = null);
+
+public sealed record ClusterCoverageEvaluation(
+    bool IsCovered,
+    string CoverageStatus,
+    DiscoveryActiveCardInput? BestCard,
+    double? BestPatternSimilarity,
+    double? NoveltyScore);
 
 public sealed record DiscoveryActiveCardInput(
     Guid PatternId,
@@ -140,7 +148,7 @@ public sealed class ReportClusteringService
                 continue;
             }
 
-            var dedupKey = ComputeContentDedupKey(item.SourceTextRedacted, item.DescriptorText);
+            var dedupKey = ComputeContentDedupKey(item.ReportId, item.ContentFingerprint, item.SourceTextRedacted);
             if (!seenContentHashes.Add(dedupKey))
             {
                 duplicateCount++;
@@ -328,42 +336,21 @@ public sealed class ReportClusteringService
                 }
             }
 
-            // Conservative coverage check: max similarity over ALL (member, active card) pairs
-            DiscoveryActiveCardInput? bestCard = null;
-            double? bestCardSim = null;
-            double? noveltyScore = null;
-            string coverageStatus;
-
-            if (orderedCards.Count == 0)
+            // Cluster-level single-card coverage check: a cluster is covered ONLY when a single active Pattern Card
+            // achieves mean cosine >= threshold AND covers at least ceil(2/3) of cluster members (prevents a single
+            // outlier similarity pair from suppressing a genuine novel behavior cluster).
+            var memberVectors = cluster.Members.Select(idx => working[idx].Vector).ToList();
+            var coverage = EvaluateClusterCoverage(memberVectors, orderedCards, options.PatternCoverageThreshold);
+            if (coverage.IsCovered)
             {
-                coverageStatus = DomainStates.DiscoveryCoverageStatus.NoActiveCards;
+                // Covered by a single existing approved Pattern Card -> skip candidate
+                continue;
             }
-            else
-            {
-                var maxSim = double.NegativeInfinity;
-                foreach (var mIdx in cluster.Members)
-                {
-                    foreach (var card in orderedCards)
-                    {
-                        var sim = CosineNormalized(working[mIdx].Vector, card.NormalizedVector);
-                        if (sim > maxSim + 1e-12)
-                        {
-                            maxSim = sim;
-                            bestCard = card;
-                        }
-                    }
-                }
 
-                if (maxSim >= options.PatternCoverageThreshold)
-                {
-                    // Covered by an existing approved Pattern Card -> skip candidate
-                    continue;
-                }
-
-                coverageStatus = DomainStates.DiscoveryCoverageStatus.BelowThreshold;
-                bestCardSim = maxSim;
-                noveltyScore = Math.Clamp(1.0 - Math.Clamp(maxSim, 0.0, 1.0), 0.0, 1.0);
-            }
+            var bestCard = coverage.BestCard;
+            var bestCardSim = coverage.BestPatternSimilarity;
+            var noveltyScore = coverage.NoveltyScore;
+            var coverageStatus = coverage.CoverageStatus;
 
             var medoidReportId = working[medoidIdx].Input.ReportId;
             var memberDtos = cluster.Members
@@ -461,12 +448,95 @@ public sealed class ReportClusteringService
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
-    private static string ComputeContentDedupKey(string redactedText, string descriptorText)
+    public static ClusterCoverageEvaluation EvaluateClusterCoverage(
+        IReadOnlyList<float[]> normalizedMemberVectors,
+        IReadOnlyList<DiscoveryActiveCardInput> activeCards,
+        double threshold)
     {
-        var normSource = Regex.Replace((redactedText ?? string.Empty).Trim(), @"\s+", " ").ToLowerInvariant();
-        var normDesc = Regex.Replace((descriptorText ?? string.Empty).Trim(), @"\s+", " ").ToLowerInvariant();
-        var raw = $"{normSource}\n---\n{normDesc}";
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+        if (activeCards.Count == 0 || normalizedMemberVectors.Count == 0)
+        {
+            return new ClusterCoverageEvaluation(
+                false,
+                DomainStates.DiscoveryCoverageStatus.NoActiveCards,
+                null,
+                null,
+                null);
+        }
+
+        var orderedCards = activeCards
+            .OrderBy(c => c.PatternId.ToString("D"), StringComparer.Ordinal)
+            .ThenBy(c => c.VersionId.ToString("D"), StringComparer.Ordinal)
+            .ToList();
+
+        var requiredMembers = (int)Math.Ceiling(normalizedMemberVectors.Count * 2.0 / 3.0);
+        DiscoveryActiveCardInput? bestAnyCard = null;
+        var bestAnyMean = double.NegativeInfinity;
+        DiscoveryActiveCardInput? bestCoveredCard = null;
+        var bestCoveredMean = double.NegativeInfinity;
+
+        foreach (var card in orderedCards)
+        {
+            double sum = 0;
+            var coveredCount = 0;
+            foreach (var vec in normalizedMemberVectors)
+            {
+                var sim = CosineNormalized(vec, card.NormalizedVector);
+                sum += sim;
+                if (sim + 1e-12 >= threshold)
+                {
+                    coveredCount++;
+                }
+            }
+
+            var meanSim = sum / normalizedMemberVectors.Count;
+            if (meanSim > bestAnyMean + 1e-12)
+            {
+                bestAnyMean = meanSim;
+                bestAnyCard = card;
+            }
+
+            if (meanSim + 1e-12 >= threshold && coveredCount >= requiredMembers && meanSim > bestCoveredMean + 1e-12)
+            {
+                bestCoveredMean = meanSim;
+                bestCoveredCard = card;
+            }
+        }
+
+        if (bestCoveredCard is not null)
+        {
+            return new ClusterCoverageEvaluation(
+                true,
+                DomainStates.DiscoveryCoverageStatus.CoveredByExistingKnowledge,
+                bestCoveredCard,
+                bestCoveredMean,
+                0.0);
+        }
+
+        return new ClusterCoverageEvaluation(
+            false,
+            DomainStates.DiscoveryCoverageStatus.BelowThreshold,
+            bestAnyCard,
+            bestAnyMean,
+            Math.Clamp(1.0 - Math.Clamp(bestAnyMean, 0.0, 1.0), 0.0, 1.0));
+    }
+
+    private static string ComputeContentDedupKey(Guid reportId, string? contentFingerprint, string redactedText)
+    {
+        if (!string.IsNullOrWhiteSpace(contentFingerprint))
+        {
+            return $"fp:{contentFingerprint}";
+        }
+
+        // Legacy fallback when historical rows lack ContentFingerprint: if text contains [REDACTED_...]
+        // placeholders, preserve independence per reportId so distinct redacted phone/accounts never collapse.
+        var source = redactedText ?? string.Empty;
+        if (source.Contains("[REDACTED_", StringComparison.Ordinal))
+        {
+            return $"legacy-redacted:{reportId:D}";
+        }
+
+        var normSource = Regex.Replace(source.Trim(), @"\s+", " ").ToLowerInvariant();
+        return $"legacy-text:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normSource)))}";
     }
 
     private static string BuildSafeClusterSummary(

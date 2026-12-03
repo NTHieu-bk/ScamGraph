@@ -117,6 +117,8 @@ public static class DomainStates
         public const string BelowThreshold = "below_threshold";
         public const string NoActiveCards = "no_active_cards";
         public const string Available = "available";
+        public const string CoveredByExistingKnowledge = "covered_by_existing_knowledge";
+        public const string PotentialNovelBehavior = "potential_novel_behavior";
     }
 }
 
@@ -151,6 +153,7 @@ public sealed class ReportEntity
     public Guid ReporterSubjectId { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
     public string SourceTextRedacted { get; set; } = string.Empty;
+    public string? ContentFingerprint { get; set; }
     public string RedactionSummaryJson { get; set; } = "{}";
     public string Status { get; set; } = DomainStates.Report.Pending;
     public DateTimeOffset CreatedAt { get; set; }

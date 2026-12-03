@@ -337,6 +337,7 @@ public sealed class WorkspaceDemoService(
                 ReporterSubjectId = reporterSubjectId,
                 IdempotencyKey = $"seed-fixture-{i + 1}",
                 SourceTextRedacted = redacted.RedactedText,
+                ContentFingerprint = redactionService.ComputeExactContentFingerprint(samples[i], workspaceId, _secOpts.EntityHmacSecret),
                 RedactionSummaryJson = "{}",
                 Status = DomainStates.Report.Pending,
                 CreatedAt = now.AddSeconds(i),

@@ -81,13 +81,13 @@ public sealed class DiscoveryOptions
     public int MinClusterSize { get; set; } = 3;
     public int MaxClusterSize { get; set; } = 10;
     public double IntraClusterThreshold { get; set; } = 0.78;
-    public double PatternCoverageThreshold { get; set; } = 0.65;
+    public double PatternCoverageThreshold { get; set; } = 0.75;
     public int MinSuspiciousMembers { get; set; } = 2;
     public int MinGroundedMembers { get; set; } = 2;
     public int MaxCandidatesPerScan { get; set; } = 20;
     public int MaxScansPer10Minutes { get; set; } = 3;
     public int MaxActiveCardsForCoverage { get; set; } = 200;
-    public string AlgorithmVersion { get; set; } = "complete-link-v1";
+    public string AlgorithmVersion { get; set; } = "complete-link-v2";
 }
 
 public sealed class DiscoveryOptionsValidator : IValidateOptions<DiscoveryOptions>

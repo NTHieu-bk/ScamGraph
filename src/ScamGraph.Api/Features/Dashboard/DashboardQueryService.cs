@@ -20,6 +20,7 @@ public sealed class DashboardQueryService(
     ScamGraphDbContext db,
     WorkspaceSessionContext sessionContext,
     IOptions<AiOptions> aiOptions,
+    IOptions<DiscoveryOptions> discoveryOptions,
     IOptions<FeatureFlagsOptions> featureFlagsOptions)
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -29,6 +30,7 @@ public sealed class DashboardQueryService(
     };
 
     private readonly AiOptions _aiOpts = aiOptions.Value;
+    private readonly DiscoveryOptions _discOpts = discoveryOptions.Value;
     private readonly FeatureFlagsOptions _features = featureFlagsOptions.Value;
 
     public async Task<DashboardOverviewResponse> GetOverviewAsync(int? days, CancellationToken ct)
@@ -253,6 +255,7 @@ public sealed class DashboardQueryService(
                 c.Model,
                 c.Dimension,
                 c.DescriptorVersion,
+                c.AlgorithmVersion,
                 c.ActiveVersionsSnapshotJson
             })
             .ToListAsync(ct);
@@ -298,7 +301,8 @@ public sealed class DashboardQueryService(
         {
             var stale = !string.Equals(cand.Model, _aiOpts.EmbeddingModel, StringComparison.Ordinal) ||
                         cand.Dimension != _aiOpts.EmbeddingDimension ||
-                        !string.Equals(cand.DescriptorVersion, _aiOpts.DescriptorVersion, StringComparison.Ordinal);
+                        !string.Equals(cand.DescriptorVersion, _aiOpts.DescriptorVersion, StringComparison.Ordinal) ||
+                        !string.Equals(cand.AlgorithmVersion, _discOpts.AlgorithmVersion, StringComparison.Ordinal);
 
             if (!stale)
             {

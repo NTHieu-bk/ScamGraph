@@ -247,6 +247,25 @@ public sealed partial class RedactionAndEntityService
         return (firstIdx, trimmed.Length);
     }
 
+    public string ComputeExactContentFingerprint(
+        string rawInput,
+        Guid workspaceId,
+        string masterHmacSecret)
+    {
+        var normalized = Regex.Replace(
+            (rawInput ?? string.Empty).Normalize(NormalizationForm.FormKC).Trim(),
+            @"\s+",
+            " ").ToLowerInvariant();
+
+        var secretBytes = Encoding.UTF8.GetBytes(
+            string.IsNullOrWhiteSpace(masterHmacSecret)
+                ? "DEV_FALLBACK_ONLY_DO_NOT_USE_IN_PROD"
+                : masterHmacSecret);
+        var workspaceKey = HMACSHA256.HashData(secretBytes, Encoding.UTF8.GetBytes($"dedup:{workspaceId:N}"));
+        var hash = HMACSHA256.HashData(workspaceKey, Encoding.UTF8.GetBytes(normalized));
+        return Convert.ToHexStringLower(hash);
+    }
+
     public static (Guid Left, Guid Right) CanonicalPair(Guid a, Guid b)
     {
         if (a == b)

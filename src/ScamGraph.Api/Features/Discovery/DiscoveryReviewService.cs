@@ -566,9 +566,10 @@ public sealed class DiscoveryReviewService(
 
         if (!string.Equals(candidate.Model, _aiOpts.EmbeddingModel, StringComparison.Ordinal) ||
             candidate.Dimension != _aiOpts.EmbeddingDimension ||
-            !string.Equals(candidate.DescriptorVersion, _aiOpts.DescriptorVersion, StringComparison.Ordinal))
+            !string.Equals(candidate.DescriptorVersion, _aiOpts.DescriptorVersion, StringComparison.Ordinal) ||
+            !string.Equals(candidate.AlgorithmVersion, _discOpts.AlgorithmVersion, StringComparison.Ordinal))
         {
-            return (true, "Cấu hình embedding/descriptor hiện tại đã thay đổi so với lúc quét.");
+            return (true, "Cấu hình embedding, descriptor hoặc thuật toán Discovery hiện tại đã thay đổi so với lúc quét.");
         }
 
         var snapshotCards = JsonSerializer.Deserialize<List<SnapshotCardRef>>(candidate.ActiveVersionsSnapshotJson, JsonOpts) ?? [];
@@ -634,7 +635,7 @@ public sealed class DiscoveryReviewService(
             return (true, "DISCOVERY_STALE", reason);
         }
 
-        // Extra check: if any approved card was just approved covering this cluster above PatternCoverageThreshold, prevent duplicate card draft
+        // Extra check: use exact shared cluster-level coverage policy so scan and draft validation always agree
         if (coverage.CompatibleCards.Count > 0)
         {
             var members = await db.DiscoveryCandidateReports.AsNoTracking()
@@ -646,6 +647,7 @@ public sealed class DiscoveryReviewService(
                 .Where(rv => rv.WorkspaceId == workspaceId && members.Contains(rv.AnalysisId))
                 .ToListAsync(ct);
 
+            var normalizedMembers = new List<float[]>(memberVectors.Count);
             foreach (var mv in memberVectors)
             {
                 var raw = EmergingPatternService.ExtractVectorArray(mv.Embedding, mv.EmbeddingFallbackJson, isPg);
@@ -653,14 +655,16 @@ public sealed class DiscoveryReviewService(
                 {
                     return (true, "DISCOVERY_STALE", "Vector báo cáo thành viên không còn hợp lệ.");
                 }
+                normalizedMembers.Add(normVec);
+            }
 
-                foreach (var card in coverage.CompatibleCards)
-                {
-                    if (ReportClusteringService.CosineNormalized(normVec, card.NormalizedVector) >= _discOpts.PatternCoverageThreshold)
-                    {
-                        return (true, "DISCOVERY_STALE", $"Nhóm hành vi này đã được bao phủ bởi Pattern Card mới ({card.PatternCode}).");
-                    }
-                }
+            var coverageEval = ReportClusteringService.EvaluateClusterCoverage(
+                normalizedMembers,
+                coverage.CompatibleCards,
+                _discOpts.PatternCoverageThreshold);
+            if (coverageEval.IsCovered && coverageEval.BestCard is not null)
+            {
+                return (true, "DISCOVERY_STALE", $"Nhóm hành vi này đã được bao phủ bởi Pattern Card ({coverageEval.BestCard.PatternCode}).");
             }
         }
 

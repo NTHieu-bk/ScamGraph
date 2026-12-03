@@ -67,6 +67,8 @@ services:
       Features__DiscoveryEnabled: ${Features__DiscoveryEnabled:-true}
       Features__DashboardEnabled: ${Features__DashboardEnabled:-true}
       Features__ImageInputEnabled: ${Features__ImageInputEnabled:-false}
+      Discovery__PatternCoverageThreshold: ${Discovery__PatternCoverageThreshold:-0.75}
+      Discovery__AlgorithmVersion: ${Discovery__AlgorithmVersion:-complete-link-v2}
 
 volumes:
   scamgraph_pgdata:

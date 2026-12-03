@@ -92,6 +92,11 @@ public sealed class ReportAnalysisWorkflowService(
                 redaction.RejectionMessage ?? "Vui lòng kiểm tra lại nội dung.");
         }
 
+        var contentFingerprint = redactionService.ComputeExactContentFingerprint(
+            request.Text,
+            sessionContext.WorkspaceId,
+            _secOpts.EntityHmacSecret);
+
         var report = new ReportEntity
         {
             Id = Guid.NewGuid(),
@@ -99,6 +104,7 @@ public sealed class ReportAnalysisWorkflowService(
             ReporterSubjectId = sessionContext.ReporterSubjectId,
             IdempotencyKey = idempotencyKey,
             SourceTextRedacted = redaction.RedactedText,
+            ContentFingerprint = contentFingerprint,
             RedactionSummaryJson = JsonSerializer.Serialize(redaction.PlaceholderCounts, JsonOpts),
             Status = DomainStates.Report.Pending,
             CreatedAt = now,

@@ -61,6 +61,7 @@ public sealed class ScamGraphDbContext(DbContextOptions<ScamGraphDbContext> opti
             b.HasAlternateKey(x => new { x.WorkspaceId, x.Id });
             b.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
             b.Property(x => x.SourceTextRedacted).HasMaxLength(5000).IsRequired();
+            b.Property(x => x.ContentFingerprint).HasMaxLength(64);
             b.Property(x => x.RedactionSummaryJson).HasMaxLength(1000).IsRequired();
             b.Property(x => x.Status).HasMaxLength(24).IsRequired();
             b.HasIndex(x => new { x.WorkspaceId, x.ReporterSubjectId, x.IdempotencyKey }).IsUnique();

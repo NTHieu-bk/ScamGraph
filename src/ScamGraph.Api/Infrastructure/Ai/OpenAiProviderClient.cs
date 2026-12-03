@@ -346,7 +346,7 @@ public sealed class OpenAiProviderClient(
         return new PatternDraftAiResult(draft, model, promptTok, compTok, sw.ElapsedMilliseconds);
     }
 
-    private static ExtractionAiPayload ParseAndValidateExtractionPayload(string jsonText)
+    internal static ExtractionAiPayload ParseAndValidateExtractionPayload(string jsonText)
     {
         try
         {
@@ -358,23 +358,31 @@ public sealed class OpenAiProviderClient(
             }
 
             RequireProps(root, "schemaVersion", "suspectedType", "claimedRole", "requestedAction", "behaviorSteps", "indicators", "exclusions", "unknowns");
-            if (root.GetProperty("schemaVersion").GetString() != "1")
-            {
-                throw InvalidSchema("schemaVersion không khớp '1'.");
-            }
 
-            var st = root.GetProperty("suspectedType").GetString() ?? string.Empty;
+            var schemaVersion = NormalizeSchemaVersion(root.GetProperty("schemaVersion"));
+            var st = GetRequiredString(root, "suspectedType");
             if (!DomainStates.SuspectedType.All.Contains(st))
             {
                 throw InvalidSchema("suspectedType nằm ngoài tập enum hợp lệ.");
             }
 
-            RequireArray(root, "behaviorSteps", 10);
-            RequireArray(root, "indicators", 10);
-            RequireArray(root, "exclusions", 8);
-            RequireArray(root, "unknowns", 8);
+            RequireNullableString(root, "claimedRole");
+            RequireNullableString(root, "requestedAction");
+            RequireStringArray(root, "behaviorSteps", 10);
+            RequireObjectArrayWithStringProps(root, "indicators", 10, 0, "kind", "quote");
+            RequireStringArray(root, "exclusions", 8);
+            RequireStringArray(root, "unknowns", 8);
 
-            var payload = JsonSerializer.Deserialize<ExtractionAiPayload>(jsonText, JsonOpts)
+            var canonicalJson = jsonText;
+            if (root.GetProperty("schemaVersion").ValueKind == JsonValueKind.Number)
+            {
+                var node = JsonNode.Parse(jsonText)?.AsObject()
+                           ?? throw InvalidSchema("Không thể chuẩn hóa schemaVersion.");
+                node["schemaVersion"] = schemaVersion;
+                canonicalJson = node.ToJsonString();
+            }
+
+            var payload = JsonSerializer.Deserialize<ExtractionAiPayload>(canonicalJson, JsonOpts)
                           ?? throw InvalidSchema("Không thể giải mã ExtractionAiPayload.");
             return payload;
         }
@@ -382,9 +390,13 @@ public sealed class OpenAiProviderClient(
         {
             throw new ApiProblemException(503, "AI_MALFORMED_JSON", "JSON từ nhà cung cấp AI bị lỗi cú pháp", "Mô hình trả về chuỗi không phải JSON hợp lệ.");
         }
+        catch (InvalidOperationException ex)
+        {
+            throw InvalidSchema($"Đầu ra JSON trích xuất sai kiểu dữ liệu: {ex.Message}");
+        }
     }
 
-    private static AssessmentAiPayload ParseAndValidateAssessmentPayload(string jsonText)
+    internal static AssessmentAiPayload ParseAndValidateAssessmentPayload(string jsonText)
     {
         try
         {
@@ -396,22 +408,22 @@ public sealed class OpenAiProviderClient(
             }
 
             RequireProps(root, "riskLevel", "summary", "matchedIndicators", "exclusionChecks", "unknowns", "citedPatterns", "advice");
-            var rl = root.GetProperty("riskLevel").GetString() ?? string.Empty;
+            var rl = GetRequiredString(root, "riskLevel");
             if (!DomainStates.RiskLevel.All.Contains(rl))
             {
                 throw InvalidSchema("riskLevel nằm ngoài tập enum cho phép.");
             }
 
-            if (string.IsNullOrWhiteSpace(root.GetProperty("summary").GetString()))
+            if (string.IsNullOrWhiteSpace(GetRequiredString(root, "summary")))
             {
                 throw InvalidSchema("Trường summary bị rỗng.");
             }
 
-            RequireArray(root, "matchedIndicators", 10);
-            RequireArray(root, "exclusionChecks", 8);
-            RequireArray(root, "unknowns", 8);
-            RequireArray(root, "citedPatterns", 5);
-            RequireArray(root, "advice", 6, minItems: 1);
+            RequireObjectArrayWithStringProps(root, "matchedIndicators", 10, 0, "kind", "quote");
+            RequireExclusionChecksArray(root, "exclusionChecks", 8);
+            RequireStringArray(root, "unknowns", 8);
+            RequireCitedPatternsArray(root, "citedPatterns", 5);
+            RequireStringArray(root, "advice", 6, minItems: 1);
 
             return JsonSerializer.Deserialize<AssessmentAiPayload>(jsonText, JsonOpts)
                    ?? throw InvalidSchema("Không thể giải mã AssessmentAiPayload.");
@@ -420,9 +432,13 @@ public sealed class OpenAiProviderClient(
         {
             throw new ApiProblemException(503, "AI_MALFORMED_JSON", "JSON đánh giá từ nhà cung cấp AI bị lỗi cú pháp", "Mô hình trả về chuỗi không phải JSON hợp lệ.");
         }
+        catch (InvalidOperationException ex)
+        {
+            throw InvalidSchema($"Đầu ra JSON đánh giá sai kiểu dữ liệu: {ex.Message}");
+        }
     }
 
-    private static PatternContentDto ParseAndValidateDraftPayload(string jsonText)
+    internal static PatternContentDto ParseAndValidateDraftPayload(string jsonText)
     {
         try
         {
@@ -434,18 +450,20 @@ public sealed class OpenAiProviderClient(
             }
 
             RequireProps(root, "title", "suspectedType", "objective", "behaviorSteps", "indicators", "exclusionConditions", "variants", "preventionAdvice", "sourceRefs");
-            var st = root.GetProperty("suspectedType").GetString() ?? string.Empty;
+            _ = GetRequiredString(root, "title");
+            _ = GetRequiredString(root, "objective");
+            var st = GetRequiredString(root, "suspectedType");
             if (!DomainStates.SuspectedType.All.Contains(st))
             {
                 throw InvalidSchema("suspectedType của bản nháp không hợp lệ.");
             }
 
-            RequireArray(root, "behaviorSteps", 8, minItems: 1);
-            RequireArray(root, "indicators", 8, minItems: 1);
-            RequireArray(root, "exclusionConditions", 6, minItems: 1);
-            RequireArray(root, "variants", 6);
-            RequireArray(root, "preventionAdvice", 6, minItems: 1);
-            RequireArray(root, "sourceRefs", 10, minItems: 1);
+            RequireStringArray(root, "behaviorSteps", 8, minItems: 1);
+            RequireStringArray(root, "indicators", 8, minItems: 1);
+            RequireStringArray(root, "exclusionConditions", 6, minItems: 1);
+            RequireStringArray(root, "variants", 6);
+            RequireStringArray(root, "preventionAdvice", 6, minItems: 1);
+            RequireObjectArrayWithStringProps(root, "sourceRefs", 10, 1, "reportId", "analysisId", "note");
 
             return JsonSerializer.Deserialize<PatternContentDto>(jsonText, JsonOpts)
                    ?? throw InvalidSchema("Không thể giải mã PatternContentDto.");
@@ -453,6 +471,48 @@ public sealed class OpenAiProviderClient(
         catch (JsonException)
         {
             throw new ApiProblemException(503, "AI_MALFORMED_JSON", "JSON Pattern Card nháp bị lỗi cú pháp", "Mô hình trả về chuỗi không phải JSON hợp lệ.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw InvalidSchema($"Đầu ra JSON Pattern Card nháp sai kiểu dữ liệu: {ex.Message}");
+        }
+    }
+
+    private static string NormalizeSchemaVersion(JsonElement prop)
+    {
+        if (prop.ValueKind == JsonValueKind.String)
+        {
+            var s = prop.GetString()?.Trim();
+            if (string.Equals(s, "1", StringComparison.Ordinal))
+            {
+                return "1";
+            }
+            throw InvalidSchema($"schemaVersion không được hỗ trợ ('{s}').");
+        }
+
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var iv) && iv == 1)
+        {
+            return "1";
+        }
+
+        throw InvalidSchema("schemaVersion không khớp '1' (hoặc số nguyên 1).");
+    }
+
+    private static string GetRequiredString(JsonElement obj, string name)
+    {
+        if (!obj.TryGetProperty(name, out var prop) || prop.ValueKind != JsonValueKind.String)
+        {
+            throw InvalidSchema($"Trường '{name}' phải là chuỗi JSON.");
+        }
+        return prop.GetString() ?? string.Empty;
+    }
+
+    private static void RequireNullableString(JsonElement obj, string name)
+    {
+        var prop = obj.GetProperty(name);
+        if (prop.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+        {
+            throw InvalidSchema($"Trường '{name}' phải là chuỗi hoặc null.");
         }
     }
 
@@ -467,7 +527,7 @@ public sealed class OpenAiProviderClient(
         }
     }
 
-    private static void RequireArray(JsonElement obj, string name, int maxItems, int minItems = 0)
+    private static JsonElement RequireArray(JsonElement obj, string name, int maxItems, int minItems = 0)
     {
         var prop = obj.GetProperty(name);
         if (prop.ValueKind != JsonValueKind.Array)
@@ -478,6 +538,84 @@ public sealed class OpenAiProviderClient(
         if (len < minItems || len > maxItems)
         {
             throw InvalidSchema($"Độ dài mảng '{name}' ({len}) vượt ngoài giới hạn [{minItems}..{maxItems}].");
+        }
+        return prop;
+    }
+
+    private static void RequireStringArray(JsonElement obj, string name, int maxItems, int minItems = 0)
+    {
+        var arr = RequireArray(obj, name, maxItems, minItems);
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                throw InvalidSchema($"Phần tử trong mảng '{name}' phải là chuỗi.");
+            }
+        }
+    }
+
+    private static void RequireObjectArrayWithStringProps(
+        JsonElement obj,
+        string name,
+        int maxItems,
+        int minItems,
+        params string[] requiredStringFields)
+    {
+        var arr = RequireArray(obj, name, maxItems, minItems);
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw InvalidSchema($"Phần tử trong mảng '{name}' phải là object.");
+            }
+            foreach (var field in requiredStringFields)
+            {
+                _ = GetRequiredString(item, field);
+            }
+        }
+    }
+
+    private static void RequireExclusionChecksArray(JsonElement obj, string name, int maxItems)
+    {
+        var arr = RequireArray(obj, name, maxItems, 0);
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw InvalidSchema($"Phần tử trong mảng '{name}' phải là object.");
+            }
+            _ = GetRequiredString(item, "condition");
+            var status = GetRequiredString(item, "status");
+            if (status is not ("matched" or "not_matched" or "unknown"))
+            {
+                throw InvalidSchema($"exclusionChecks.status không hợp lệ ('{status}').");
+            }
+            _ = GetRequiredString(item, "rationale");
+        }
+    }
+
+    private static void RequireCitedPatternsArray(JsonElement obj, string name, int maxItems)
+    {
+        var arr = RequireArray(obj, name, maxItems, 0);
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw InvalidSchema($"Phần tử trong mảng '{name}' phải là object.");
+            }
+            var pid = GetRequiredString(item, "patternId");
+            if (!Guid.TryParse(pid, out _))
+            {
+                throw InvalidSchema("citedPatterns[].patternId phải là UUID hợp lệ.");
+            }
+            if (!item.TryGetProperty("versionNo", out var verProp) ||
+                verProp.ValueKind != JsonValueKind.Number ||
+                !verProp.TryGetInt32(out var verNo) ||
+                verNo < 1)
+            {
+                throw InvalidSchema("citedPatterns[].versionNo phải là số nguyên dương.");
+            }
+            _ = GetRequiredString(item, "matchReason");
         }
     }
 
@@ -800,7 +938,9 @@ public sealed class OpenAiProviderClient(
                         $"Nhà cung cấp AI trả về mã chuyển hướng HTTP {(int)resp.StatusCode}; hệ thống chặn tự động redirect để bảo vệ khóa xác thực.");
                 }
 
-                var isTransient = resp.StatusCode == HttpStatusCode.TooManyRequests || (int)resp.StatusCode >= 500;
+                var isTransient = resp.StatusCode == HttpStatusCode.TooManyRequests ||
+                                  resp.StatusCode == HttpStatusCode.RequestTimeout ||
+                                  (int)resp.StatusCode >= 500;
 
                 if (isTransient && attempt + 1 < maxAttempts)
                 {
