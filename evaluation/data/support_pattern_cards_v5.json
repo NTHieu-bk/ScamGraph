@@ -1,0 +1,199 @@
+[
+  {
+    "patternId": "V5-PAT-JOB-01",
+    "title": "Cộng tác viên làm nhiệm vụ chốt đơn ảo ép nộp phí mở khóa",
+    "suspectedType": "job_related",
+    "objective": "Dẫn dụ người tìm việc làm nhiệm vụ tương tác hoặc đặt đơn ảo hưởng hoa hồng rồi giữ tiền gốc, ép nộp thêm phí kích hoạt/xác minh.",
+    "behaviorSteps": [
+      "Hứa hoa hồng cao theo nhiệm vụ ngắn",
+      "Điều hướng sang nhóm chat hoặc cổng nhiệm vụ lạ",
+      "Báo lỗi rút tiền và yêu cầu chuyển phí trước"
+    ],
+    "indicators": [
+      "Tuyển cộng tác viên nhận thưởng nhanh theo ca",
+      "Ép chuyển phí kích hoạt hoặc đối ứng để mở khóa ví",
+      "Tên miền đăng nhập nhiệm vụ không chính thống (.invalid)"
+    ],
+    "exclusionConditions": [
+      "Thông báo tuyển dụng chính thức hoặc lịch phỏng vấn nhân sự không yêu cầu ứng viên nạp tiền hay đặt cọc dưới mọi hình thức."
+    ],
+    "variants": [
+      "Đánh giá sản phẩm TMĐT",
+      "Tăng tương tác video nhận hoa hồng",
+      "Đặt phòng/vé ảo hoàn vốn kèm thưởng"
+    ],
+    "preventionAdvice": [
+      "Không chuyển tiền ký quỹ hay phí kích hoạt cho công việc cộng tác viên trực tuyến.",
+      "Chỉ ứng tuyển qua website nghề nghiệp chính thức của doanh nghiệp."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "V5-PREV-SUP-01",
+      "V5-PREV-SUP-02"
+    ]
+  },
+  {
+    "patternId": "V5-PAT-REF-02",
+    "title": "Thông báo hoàn tiền đơn hàng lỗi kèm điều kiện chuyển phí đối ứng",
+    "suspectedType": "refund_related",
+    "objective": "Lợi dụng tâm lý chờ nhận tiền hoàn trả do hàng hỏng/giao nhầm để yêu cầu nạn nhân đóng trước phí kích hoạt lệnh hoàn hoặc bấm link lạ.",
+    "behaviorSteps": [
+      "Giả danh kho vận hoặc bộ phận khiếu nại báo đơn lỗi",
+      "Hứa hoàn tiền nhanh hoặc đền bù gấp đôi",
+      "Yêu cầu nộp phí đối ứng hoặc điền thẻ/ví qua cổng ngoài"
+    ],
+    "indicators": [
+      "Hứa hoàn trả tiền mặt ngay nếu chuyển trước khoản xác thực",
+      "Cung cấp tài khoản cá nhân để nhận phí hoàn đơn",
+      "Đường link xử lý hoàn tiền ngoài sàn thương mại điện tử"
+    ],
+    "exclusionConditions": [
+      "Thông báo hoàn tiền tự động về phương thức thanh toán gốc trong ứng dụng chính thức và khẳng định không thu thêm bất kỳ khoản phí nào."
+    ],
+    "variants": [
+      "Kho vận báo kiện hàng hỏng",
+      "Tài xế giao nhầm thu đúp cước",
+      "Vé dịch vụ hủy chuyến hoàn tiền qua link"
+    ],
+    "preventionAdvice": [
+      "Kiểm tra trạng thái hoàn tiền trực tiếp trong ứng dụng đặt hàng chính thức.",
+      "Không chuyển tiền trước để nhận tiền hoàn trả."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "V5-PREV-SUP-03",
+      "V5-PREV-SUP-04"
+    ]
+  },
+  {
+    "patternId": "V5-PAT-IMP-03",
+    "title": "Mạo danh cơ quan chức năng dọa sai lệch hồ sơ ép nộp tiền xác minh",
+    "suspectedType": "impersonation",
+    "objective": "Gây hoảng loạn tâm lý bằng danh nghĩa công an, kiểm sát hoặc cán bộ hành chính để buộc nạn nhân truy cập cổng lạ và chuyển tiền chứng minh.",
+    "behaviorSteps": [
+      "Tự xưng cán bộ thông báo hồ sơ liên quan vụ án hoặc lỗi định danh",
+      "Cấm nạn nhân trao đổi với người xung quanh",
+      "Yêu cầu cài cổng ngoài hoặc chuyển tiền vào tài khoản xác minh"
+    ],
+    "indicators": [
+      "Áp lực khẩn cấp gắn với danh nghĩa cơ quan nhà nước",
+      "Yêu cầu truy cập cổng đồng bộ hồ sơ không chính thức",
+      "Đòi chuyển tiền để phục vụ xác minh hoặc tạm giữ kiểm tra"
+    ],
+    "exclusionConditions": [
+      "Thông báo chính thức từ cơ quan công quyền hẹn công dân làm việc trực tiếp tại trụ sở UBND/Công an phường và không gắn link chuyển tiền."
+    ],
+    "variants": [
+      "Sai lệch dữ liệu định danh điện tử",
+      "Thông báo triệu tập liên quan đường dây tài chính",
+      "Hồ sơ cư trú cần đồng bộ khẩn qua web lạ"
+    ],
+    "preventionAdvice": [
+      "Cơ quan nhà nước không làm việc và không yêu cầu chuyển tiền xác minh qua điện thoại hoặc web lạ.",
+      "Liên hệ trực tiếp công an địa phương hoặc tổng đài chính thức để kiểm chứng."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "V5-PREV-SUP-05",
+      "V5-PREV-SUP-06"
+    ]
+  },
+  {
+    "patternId": "V5-PAT-BNK-04",
+    "title": "Giả mạo ngân hàng hoặc ví điện tử cảnh báo khóa tài khoản dẫn link lạ",
+    "suspectedType": "impersonation",
+    "objective": "Lợi dụng nỗi sợ mất tiền hoặc bị trừ phí thường niên để dụ người dùng đăng nhập cổng giả mạo đánh cắp OTP/mật khẩu hoặc chuyển tiền bảo vệ.",
+    "behaviorSteps": [
+      "Báo phát hiện đăng nhập lạ hoặc sắp thu phí dịch vụ cao",
+      "Thúc giục xác thực trong thời gian ngắn để tránh khóa ví",
+      "Dẫn tới đường link lạ hoặc yêu cầu cung cấp mã OTP"
+    ],
+    "indicators": [
+      "Cảnh báo khóa tài khoản khẩn cấp trong vài giờ",
+      "Gửi liên kết ngoài tên miền ngân hàng để hủy gói phí/xác thực",
+      "Đòi hỏi mã xác nhận hoặc chuyển khoản sang tài khoản bảo toàn"
+    ],
+    "exclusionConditions": [
+      "Thông báo bảo trì định kỳ hoặc sao kê từ ngân hàng chính thống khẳng định không gửi đường link yêu cầu OTP và không thu phí xác minh."
+    ],
+    "variants": [
+      "Cảnh báo thiết bị lạ đăng nhập ví",
+      "Thông báo kích hoạt nhầm gói bảo hiểm thẻ thu phí hàng tháng",
+      "Nâng hạn mức tín dụng qua link xác thực"
+    ],
+    "preventionAdvice": [
+      "Không bấm vào đường link trong tin nhắn cảnh báo tài khoản; chỉ mở trực tiếp ứng dụng ngân hàng/ví điện tử đã cài đặt sẵn.",
+      "Tuyệt đối không cung cấp OTP cho bất kỳ ai."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "V5-PREV-SUP-07",
+      "V5-PREV-SUP-08"
+    ]
+  },
+  {
+    "patternId": "V5-PAT-INV-05",
+    "title": "Mời đầu tư sàn sinh lời cam kết cố định chặn rút đòi phí thuế/mở băng",
+    "suspectedType": "investment_related",
+    "objective": "Thu hút nạp vốn bằng lợi nhuận cam kết cao phi thực tế, hiển thị lãi ảo trên nền tảng tự dựng rồi chặn rút yêu cầu nộp phí thuế hoặc mở băng.",
+    "behaviorSteps": [
+      "Mời vào nhóm chuyên gia cam kết tỷ suất lợi nhuận cố định",
+      "Hiển thị số dư tăng nhanh trên cổng giao dịch tự quản",
+      "Từ chối lệnh rút tiền và bắt nộp phí bảo hiểm/thuế vào tài khoản ngoài"
+    ],
+    "indicators": [
+      "Cam kết lợi nhuận cố định bất thường hàng tuần hoặc theo phiên",
+      "Sàn/cổng giao dịch tên miền lạ không thuộc sở giao dịch được cấp phép",
+      "Điều kiện đóng thêm tiền mới cho rút khoản đã nạp"
+    ],
+    "exclusionConditions": [
+      "Thông báo cổ tức, chứng khoán hoặc quỹ mở hợp pháp qua công ty chứng khoán/ngân hàng lưu ký không cam kết lãi cố định và không đòi chuyển thêm tiền vào tài khoản cá nhân để rút vốn."
+    ],
+    "variants": [
+      "Quỹ copy-trade chuyên gia",
+      "Hợp đồng tương lai nội bộ",
+      "Giao dịch vàng/ngoại tệ qua web độc quyền"
+    ],
+    "preventionAdvice": [
+      "Không tin vào cam kết lợi nhuận cố định vượt xa mặt bằng thị trường.",
+      "Không nạp thêm tiền để giải tỏa lệnh rút đang bị treo."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "V5-PREV-SUP-09",
+      "V5-PREV-SUP-10"
+    ]
+  },
+  {
+    "patternId": "V5-PAT-FAM-06",
+    "title": "Mạo danh người quen nhắn mượn tiền gấp qua tài khoản tên người lạ",
+    "suspectedType": "impersonation",
+    "objective": "Đóng giả người thân, bạn bè hoặc đồng nghiệp gặp sự cố bất ngờ để thúc chuyển tiền nhanh vào số tài khoản không khớp tên người quen.",
+    "behaviorSteps": [
+      "Nhắn tin từ tài khoản mới hoặc tài khoản bị chiếm quyền",
+      "Nêu tình huống khẩn cấp cần chuyển giúp trong vài phút",
+      "Đưa số tài khoản mang tên người lạ với lý do nhờ nhận hộ và từ chối gọi thoại"
+    ],
+    "indicators": [
+      "Mượn tiền khẩn cấp kèm áp lực thời gian ngắn",
+      "Đề nghị chuyển tiền vào tài khoản trung gian không đúng tên người thân",
+      "Tránh né xác minh bằng cuộc gọi video/thoại trực tiếp"
+    ],
+    "exclusionConditions": [
+      "Tin nhắn sinh hoạt thường ngày hỏi thăm hoặc chia tiền ăn uống chuyển về tài khoản quen đã lưu rõ tên và không gây áp lực chuyển gấp sang tài khoản lạ."
+    ],
+    "variants": [
+      "Nhắn tin hỏng máy cần chuyển gấp tiền cọc",
+      "Chiếm tài khoản mạng xã hội nhờ chuyển khoản giúp khách",
+      "Giả giọng ngắn bảo đang bận họp"
+    ],
+    "preventionAdvice": [
+      "Luôn gọi điện thoại trực tiếp qua số liên lạc cũ hoặc gọi video xác nhận gương mặt trước khi chuyển tiền cho người thân."
+    ],
+    "derivedFromSplit": "support",
+    "sourceReportIds": [
+      "V5-PREV-SUP-11",
+      "V5-PREV-SUP-12"
+    ]
+  }
+]

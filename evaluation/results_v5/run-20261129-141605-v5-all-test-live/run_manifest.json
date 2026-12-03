@@ -1,0 +1,54 @@
+﻿{
+  "manifestSchemaVersion": "v5.2",
+  "task": "prevention",
+  "runId": "run-20261129-141605-v5-all-test-live",
+  "executedAtUtc": "2026-11-29T16:45:51.2573317+00:00",
+  "updatedAtUtc": "2026-11-29T16:46:04.7939732+00:00",
+  "sourceCommit": "cf44620",
+  "status": "incomplete_quota_exhausted",
+  "stopReason": "Persistent HTTP 429 (3 consecutive rate/quota rejections); stopping cleanly with checkpoint.",
+  "datasetVariant": "v5",
+  "datasetFile": "prevention_v5.jsonl",
+  "datasetSha256": "00fcc6fcbc77228a1e1b902424823a527f791754b329aac33930ca6a0ed15743",
+  "datasetLfSha256": "00fcc6fcbc77228a1e1b902424823a527f791754b329aac33930ca6a0ed15743",
+  "supportCardsFile": "support_pattern_cards_v5.json",
+  "supportCardsSha256": "4584f8f03985948665436f68b028c527af1a3f13a0bb7c3f52d26beb57ecf90f",
+  "supportCardsLfSha256": "4584f8f03985948665436f68b028c527af1a3f13a0bb7c3f52d26beb57ecf90f",
+  "split": "test",
+  "splitContentSha256": "25e5f7794201e098748978a7e38035fa5d3710372c831478f1474d90ae896b30",
+  "aiMode": "live",
+  "promptVersion": "v4.1",
+  "descriptorVersion": "desc-v1",
+  "configSha256": "11b53a7356f1facdd1e336c794f6603d859b3644fce4082b6d42acf9a32de225",
+  "baselinesExecuted": [
+    "A",
+    "B",
+    "C",
+    "D_NO_CARDS",
+    "D"
+  ],
+  "throttling": {
+    "chatDelayMs": 0,
+    "embedDelayMs": 1000,
+    "maxRunnerRetries": 2
+  },
+  "isMockSmokeNotLiveBenchmark": false,
+  "pairedAblationReusedExtractionAndEmbedding": true,
+  "pricingRatesConfigured": false,
+  "embeddingUsagePolicy": "unknown_not_reported_when_omitted_by_provider_never_interpreted_as_zero",
+  "attemptCounterScopeNote": "EvalRunner tracks run-local HTTP attempts; API server ProviderAttemptSnapshot is process-local while GlobalQuotaCounters is persisted in PostgreSQL.",
+  "supportCacheReused": true,
+  "supportCacheOriginRunId": "run-20261129-113106-v5-all-validation-live",
+  "priorFailedAttemptsFromCheckpoint": {
+    "failedRecordsCount": 9,
+    "failedHttpCalls": 9,
+    "failedRetries": 0
+  },
+  "setupAccounting": {
+    "chatHttpCalls": 0,
+    "chatRetries": 0,
+    "embedHttpCalls": 0,
+    "embedRetries": 0,
+    "setupEmbeddingUsageStatus": "not_reported"
+  }
+}

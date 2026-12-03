@@ -1,0 +1,33 @@
+﻿{
+  "manifestSchemaVersion": "v5.2",
+  "task": "discovery",
+  "runId": "disc-v5-20261129-134253-test-live",
+  "executedAtUtc": "2026-11-29T13:42:53.7573412+00:00",
+  "updatedAtUtc": "2026-11-29T14:15:45.4493244+00:00",
+  "sourceCommit": "cf44620",
+  "status": "completed",
+  "stopReason": null,
+  "datasetFile": "discovery_v5.jsonl",
+  "datasetSha256": "6b6f36b56655745acc2cd9601f02584c4ac703c1abcb5e92af8145a5ce38013c",
+  "datasetLfSha256": "6b6f36b56655745acc2cd9601f02584c4ac703c1abcb5e92af8145a5ce38013c",
+  "supportCardsFile": "support_pattern_cards_v5.json",
+  "supportCardsSha256": "4584f8f03985948665436f68b028c527af1a3f13a0bb7c3f52d26beb57ecf90f",
+  "supportCardsLfSha256": "4584f8f03985948665436f68b028c527af1a3f13a0bb7c3f52d26beb57ecf90f",
+  "split": "test",
+  "aiMode": "live",
+  "promptVersion": "v4.1",
+  "descriptorVersion": "desc-v1",
+  "configSha256": "11b53a7356f1facdd1e336c794f6603d859b3644fce4082b6d42acf9a32de225",
+  "throttling": {
+    "chatDelayMs": 0,
+    "embedDelayMs": 1000,
+    "maxRunnerRetries": 2
+  },
+  "embeddingUsagePolicy": "unknown_not_reported_when_omitted_by_provider_never_interpreted_as_zero",
+  "priorFailedAttemptsFromCheckpoint": {
+    "failedRecordsCount": 0,
+    "failedHttpCalls": 0,
+    "failedRetries": 0
+  },
+  "supportCachePath": "D:\\ScamGraph\\evaluation\\results_v5\\support_cache_v5.json"
+}

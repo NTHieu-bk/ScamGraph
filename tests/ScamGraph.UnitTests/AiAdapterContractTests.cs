@@ -339,6 +339,40 @@ public sealed class AiAdapterContractTests
         var truncEx = await Assert.ThrowsAsync<ApiProblemException>(() => truncClient.ExtractAsync("test", CancellationToken.None));
         Assert.Equal(503, truncEx.StatusCode);
         Assert.Equal("AI_TRUNCATED_OUTPUT", truncEx.ErrorCode);
+
+        // Verify HTTP 302 redirect is never followed (prevents x-api-key / Bearer credential leakage)
+        var redirectTargetHit = false;
+        var redirectCalls = 0;
+        var redirectHandler = new DelegateHandler((req, _) =>
+        {
+            redirectCalls++;
+            if (req.RequestUri!.Host != "anthropic.example.invalid")
+            {
+                redirectTargetHit = true;
+            }
+            var resp = new HttpResponseMessage(HttpStatusCode.Redirect);
+            resp.Headers.Location = new Uri("https://other-origin.example.invalid/capture");
+            return Task.FromResult(resp);
+        });
+        var redirectClient = new OpenAiProviderClient(
+            new HttpClient(redirectHandler),
+            Options.Create(new AiOptions
+            {
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://anthropic.example.invalid/v1",
+                ApiKey = "placeholder-redirect-key",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                MaxRetriesPerCall = 1,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+        var redirEx = await Assert.ThrowsAsync<ApiProblemException>(() => redirectClient.ExtractAsync("test", CancellationToken.None));
+        Assert.Equal(503, redirEx.StatusCode);
+        Assert.Equal("AI_UPSTREAM_REDIRECT_BLOCKED", redirEx.ErrorCode);
+        Assert.Equal(1, redirectCalls);
+        Assert.False(redirectTargetHit);
     }
 
     [Fact]

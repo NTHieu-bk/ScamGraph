@@ -1,0 +1,322 @@
+﻿{
+  "runId": "run-20261129-113106-v5-all-validation-live",
+  "split": "validation",
+  "totalCompared": 20,
+  "riskChangedCount": 0,
+  "differences": [
+    {
+      "reportId": "V5-PREV-VAL-01",
+      "category": "job_related",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": "V5-PAT-JOB-01",
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-JOB-01",
+        "V5-PAT-REF-02",
+        "V5-PAT-INV-05",
+        "V5-PAT-FAM-06",
+        "V5-PAT-BNK-04"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-02",
+      "category": "novel_esim_phishing",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06",
+        "V5-PAT-REF-02",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-03",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06",
+        "V5-PAT-REF-02",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-04",
+      "category": "refund_related",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": "V5-PAT-REF-02",
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-REF-02",
+        "V5-PAT-IMP-03",
+        "V5-PAT-JOB-01",
+        "V5-PAT-BNK-04",
+        "V5-PAT-FAM-06"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-05",
+      "category": "insufficient_info",
+      "isScamGroundTruth": false,
+      "isAmbiguous": true,
+      "expectedPatternId": null,
+      "riskNoCards": "insufficient_information",
+      "riskWithCards": "insufficient_information",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-FAM-06",
+        "V5-PAT-BNK-04",
+        "V5-PAT-JOB-01",
+        "V5-PAT-REF-02",
+        "V5-PAT-IMP-03"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-06",
+      "category": "job_related",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": "V5-PAT-JOB-01",
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-JOB-01",
+        "V5-PAT-REF-02",
+        "V5-PAT-FAM-06",
+        "V5-PAT-IMP-03",
+        "V5-PAT-INV-05"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-07",
+      "category": "authority_impersonation",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": "V5-PAT-IMP-03",
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06",
+        "V5-PAT-BNK-04",
+        "V5-PAT-REF-02",
+        "V5-PAT-INV-05"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-10",
+      "category": "family_impersonation",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": "V5-PAT-FAM-06",
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-FAM-06",
+        "V5-PAT-IMP-03",
+        "V5-PAT-BNK-04",
+        "V5-PAT-REF-02",
+        "V5-PAT-INV-05"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-11",
+      "category": "bank_impersonation",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": "V5-PAT-BNK-04",
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06",
+        "V5-PAT-REF-02",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-12",
+      "category": "novel_charity_lure",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06",
+        "V5-PAT-BNK-04",
+        "V5-PAT-REF-02",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-13",
+      "category": "novel_qr_split_bill",
+      "isScamGroundTruth": true,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "suspicious",
+      "riskWithCards": "suspicious",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-FAM-06",
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-REF-02",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-14",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-REF-02"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-15",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-16",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-JOB-01",
+        "V5-PAT-FAM-06",
+        "V5-PAT-IMP-03",
+        "V5-PAT-BNK-04",
+        "V5-PAT-REF-02"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-17",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-18",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-REF-02",
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-FAM-06",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-19",
+      "category": "benign_hard_negative",
+      "isScamGroundTruth": false,
+      "isAmbiguous": false,
+      "expectedPatternId": null,
+      "riskNoCards": "no_clear_indicators",
+      "riskWithCards": "no_clear_indicators",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-FAM-06",
+        "V5-PAT-BNK-04",
+        "V5-PAT-IMP-03",
+        "V5-PAT-JOB-01",
+        "V5-PAT-REF-02"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    },
+    {
+      "reportId": "V5-PREV-VAL-20",
+      "category": "insufficient_info",
+      "isScamGroundTruth": false,
+      "isAmbiguous": true,
+      "expectedPatternId": null,
+      "riskNoCards": "insufficient_information",
+      "riskWithCards": "insufficient_information",
+      "riskChanged": false,
+      "top5Patterns": [
+        "V5-PAT-FAM-06",
+        "V5-PAT-REF-02",
+        "V5-PAT-IMP-03",
+        "V5-PAT-BNK-04",
+        "V5-PAT-JOB-01"
+      ],
+      "deltaCategory": "same_risk_rag_retrieved"
+    }
+  ]
+}

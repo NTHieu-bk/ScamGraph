@@ -1,0 +1,313 @@
+﻿{
+  "runId": "disc-v5-20261129-132544-validation-live",
+  "task": "discovery",
+  "split": "validation",
+  "aiMode": "live",
+  "sourceCommit": "cf44620",
+  "configSha256": "11b53a7356f1facdd1e336c794f6603d859b3644fce4082b6d42acf9a32de225",
+  "frozenConfig": {
+    "provider": "OpenAI",
+    "baseUrl": "https://1gw.gwai.cloud/v1",
+    "chatModel": "gemini-3.8-flash",
+    "embeddingModel": "gemini-embedding-001",
+    "embeddingDimension": 1536,
+    "promptVersion": "v4.1",
+    "descriptorVersion": "desc-v1",
+    "topK": 5,
+    "minimumSimilarity": 0.65,
+    "chatProtocol": "AnthropicMessages",
+    "embeddingBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "modelIdentityUnverifiedViaGateway": true,
+    "anthropicMaxTokens": 4096,
+    "timeoutSeconds": 60,
+    "maxRetries": 2,
+    "minChatSpacingMs": 0,
+    "minEmbeddingSpacingMs": 1000,
+    "discoveryIntraClusterThreshold": 0.78,
+    "discoveryCoverageThreshold": 0.65
+  },
+  "executedAtUtc": "2026-11-29T13:25:44.6832884+00:00",
+  "completedAtUtc": "2026-11-29T13:42:23.586746+00:00",
+  "accounting": {
+    "totalSplitReports": 36,
+    "succeededAnalyses": 34,
+    "failedAnalyses": 2,
+    "firstPassSucceeded": 32,
+    "succeededAfterRetry": 2,
+    "supportCardSetupReused": true,
+    "supportCardSetupEmbedCalls": 0,
+    "supportCardSetupEmbedRetries": 0,
+    "reportAnalysisHttpCalls": 107,
+    "reportAnalysisRetries": 3,
+    "totalPhysicalHttpCalls": 107,
+    "priorCheckpointFailedRecords": 0,
+    "totalPromptTokens": 234153,
+    "totalCompletionTokens": 216702,
+    "embeddingUsageStatus": "not_reported",
+    "medianAnalysisLatencyMs": 24189,
+    "p95AnalysisLatencyMs": 71801,
+    "scanAiCallsPerScan": 0
+  },
+  "perRoleRiskClassification": [
+    {
+      "role": "known_scam",
+      "total": 8,
+      "suspicious": 7,
+      "noClear": 0,
+      "abstain": 0,
+      "failed": 1
+    },
+    {
+      "role": "novel_scam",
+      "total": 8,
+      "suspicious": 7,
+      "noClear": 0,
+      "abstain": 0,
+      "failed": 1
+    },
+    {
+      "role": "duplicate",
+      "total": 2,
+      "suspicious": 2,
+      "noClear": 0,
+      "abstain": 0,
+      "failed": 0
+    },
+    {
+      "role": "chain_trap",
+      "total": 3,
+      "suspicious": 3,
+      "noClear": 0,
+      "abstain": 0,
+      "failed": 0
+    },
+    {
+      "role": "shared_id_decoy",
+      "total": 3,
+      "suspicious": 2,
+      "noClear": 1,
+      "abstain": 0,
+      "failed": 0
+    },
+    {
+      "role": "benign_cohesive_control",
+      "total": 5,
+      "suspicious": 0,
+      "noClear": 5,
+      "abstain": 0,
+      "failed": 0
+    },
+    {
+      "role": "hard_negative",
+      "total": 4,
+      "suspicious": 0,
+      "noClear": 4,
+      "abstain": 0,
+      "failed": 0
+    },
+    {
+      "role": "insufficient_info",
+      "total": 3,
+      "suspicious": 0,
+      "noClear": 0,
+      "abstain": 3,
+      "failed": 0
+    }
+  ],
+  "scenarioA_ColdStart": {
+    "scenarioName": "A_cold_start_empty_kb",
+    "intraClusterThreshold": 0.78,
+    "coverageThreshold": 0.65,
+    "scanLatencyMs": 80,
+    "totalSplitReports": 36,
+    "eligibleReports": 34,
+    "scannedReports": 34,
+    "duplicateReportsSuppressed": 0,
+    "skippedInvalidVectors": 0,
+    "failedAnalysisExcluded": 2,
+    "unclusteredReports": 20,
+    "candidatesSurfaced": 4,
+    "cohesiveClusterCount": 4,
+    "groundTruthCohesiveFamilies": 4,
+    "truePositivePairs": 13,
+    "predictedPairs": 19,
+    "groundTruthPairs": 24,
+    "candidatePairPrecision": "0.6842",
+    "candidatePairRecall": "0.5417",
+    "candidatePairF1": "0.6047",
+    "meanClusterPurity": "0.8667",
+    "novelFamilyRecall": "1.0000",
+    "knownFamilySuppressionRate": "N/A",
+    "knownFamilyFalseDiscoveryCount": 0,
+    "benignFalseDiscoveryCandidateCount": 0,
+    "candidateDetails": [
+      {
+        "fingerprintPrefix": "1c9efa3f6b5c",
+        "memberCount": 5,
+        "memberIds": [
+          "DISC-VAL-11",
+          "DISC-VAL-12",
+          "DISC-VAL-10",
+          "DISC-VAL-09",
+          "DISC-VAL-17"
+        ],
+        "dominantFamily": "DISC_FAM_N01_ESIM",
+        "purity": 0.8,
+        "cohesion": 0.8625,
+        "meanSimilarity": 0.8876,
+        "coverageStatus": "no_active_cards",
+        "bestPatternCode": null,
+        "bestPatternSim": null,
+        "benignMembersCount": 0
+      },
+      {
+        "fingerprintPrefix": "b32b5c9f4581",
+        "memberCount": 3,
+        "memberIds": [
+          "DISC-VAL-04",
+          "DISC-VAL-02",
+          "DISC-VAL-01"
+        ],
+        "dominantFamily": "DISC_FAM_K01_JOB",
+        "purity": 1,
+        "cohesion": 0.8539,
+        "meanSimilarity": 0.8602,
+        "coverageStatus": "no_active_cards",
+        "bestPatternCode": null,
+        "bestPatternSim": null,
+        "benignMembersCount": 0
+      },
+      {
+        "fingerprintPrefix": "9262e8c8605d",
+        "memberCount": 3,
+        "memberIds": [
+          "DISC-VAL-05",
+          "DISC-VAL-07",
+          "DISC-VAL-08"
+        ],
+        "dominantFamily": "DISC_FAM_K02_REF",
+        "purity": 1,
+        "cohesion": 0.8133,
+        "meanSimilarity": 0.8236,
+        "coverageStatus": "no_active_cards",
+        "bestPatternCode": null,
+        "bestPatternSim": null,
+        "benignMembersCount": 0
+      },
+      {
+        "fingerprintPrefix": "81ebcee15bb5",
+        "memberCount": 3,
+        "memberIds": [
+          "DISC-VAL-13",
+          "DISC-VAL-18",
+          "DISC-VAL-15"
+        ],
+        "dominantFamily": "DISC_FAM_N02_EVISA",
+        "purity": 0.6667,
+        "cohesion": 0.7916,
+        "meanSimilarity": 0.849,
+        "coverageStatus": "no_active_cards",
+        "bestPatternCode": null,
+        "bestPatternSim": null,
+        "benignMembersCount": 0
+      }
+    ]
+  },
+  "scenarioB_PopulatedKb": {
+    "scenarioName": "B_populated_kb_6_support_cards",
+    "intraClusterThreshold": 0.78,
+    "coverageThreshold": 0.65,
+    "scanLatencyMs": 28,
+    "totalSplitReports": 36,
+    "eligibleReports": 34,
+    "scannedReports": 34,
+    "duplicateReportsSuppressed": 0,
+    "skippedInvalidVectors": 0,
+    "failedAnalysisExcluded": 2,
+    "unclusteredReports": 34,
+    "candidatesSurfaced": 0,
+    "cohesiveClusterCount": 4,
+    "groundTruthCohesiveFamilies": 2,
+    "truePositivePairs": 0,
+    "predictedPairs": 0,
+    "groundTruthPairs": 12,
+    "candidatePairPrecision": "N/A",
+    "candidatePairRecall": "0.0000",
+    "candidatePairF1": "0.0000",
+    "meanClusterPurity": "N/A",
+    "novelFamilyRecall": "0.0000",
+    "knownFamilySuppressionRate": "1.0000",
+    "knownFamilyFalseDiscoveryCount": 0,
+    "benignFalseDiscoveryCandidateCount": 0,
+    "candidateDetails": []
+  },
+  "scenarioC_RepeatAndInvalidGuard": {
+    "deterministicRepeatMatched": true,
+    "invalidVectorsPassed": 2,
+    "skippedInvalidVectorCountObserved": 2,
+    "invalidGuardPassed": true
+  },
+  "scenarioD_ValidationThresholdSweep": [
+    {
+      "intraClusterThreshold": 0.74,
+      "coldStartPairF1": "0.6531",
+      "coldStartPurity": "0.8042",
+      "coldStartClusters": 4,
+      "populatedKbPairF1": "0.0000",
+      "populatedNovelRecall": "0.0000",
+      "populatedKnownSuppression": "1.0000",
+      "benignFalseCandidates": 0
+    },
+    {
+      "intraClusterThreshold": 0.78,
+      "coldStartPairF1": "0.6047",
+      "coldStartPurity": "0.8667",
+      "coldStartClusters": 4,
+      "populatedKbPairF1": "0.0000",
+      "populatedNovelRecall": "0.0000",
+      "populatedKnownSuppression": "1.0000",
+      "benignFalseCandidates": 0
+    },
+    {
+      "intraClusterThreshold": 0.82,
+      "coldStartPairF1": "0.4865",
+      "coldStartPurity": "0.9000",
+      "coldStartClusters": 2,
+      "populatedKbPairF1": "0.0000",
+      "populatedNovelRecall": "0.0000",
+      "populatedKnownSuppression": "1.0000",
+      "benignFalseCandidates": 0
+    }
+  ],
+  "oracleAssistedDiagnosticNotProduction": {
+    "warning": "Uses ground-truth RiskLevel solely to isolate clustering geometry from LLM risk classification; NOT production-equivalent.",
+    "populatedKbResult": {
+      "scenarioName": "ORACLE_DIAGNOSTIC_NOT_PRODUCTION_populated_kb",
+      "intraClusterThreshold": 0.78,
+      "coverageThreshold": 0.65,
+      "scanLatencyMs": 26,
+      "totalSplitReports": 36,
+      "eligibleReports": 34,
+      "scannedReports": 34,
+      "duplicateReportsSuppressed": 0,
+      "skippedInvalidVectors": 0,
+      "failedAnalysisExcluded": 2,
+      "unclusteredReports": 34,
+      "candidatesSurfaced": 0,
+      "cohesiveClusterCount": 4,
+      "groundTruthCohesiveFamilies": 2,
+      "truePositivePairs": 0,
+      "predictedPairs": 0,
+      "groundTruthPairs": 12,
+      "candidatePairPrecision": "N/A",
+      "candidatePairRecall": "0.0000",
+      "candidatePairF1": "0.0000",
+      "meanClusterPurity": "N/A",
+      "novelFamilyRecall": "0.0000",
+      "knownFamilySuppressionRate": "1.0000",
+      "knownFamilyFalseDiscoveryCount": 0,
+      "benignFalseDiscoveryCandidateCount": 0,
+      "candidateDetails": []
+    }
+  }
+}

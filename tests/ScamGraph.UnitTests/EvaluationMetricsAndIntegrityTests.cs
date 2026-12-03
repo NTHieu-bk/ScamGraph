@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using ScamGraph.Api.Infrastructure.Persistence;
+using ScamGraph.Api.Infrastructure.Security;
 using ScamGraph.EvalRunner;
 using Xunit;
 
@@ -324,6 +326,112 @@ public sealed class EvaluationMetricsAndIntegrityTests
         _ = await stdOutTask;
         var stdErr = await stdErrTask;
         return (proc.ExitCode, stdErr);
+    }
+
+    [Fact]
+    public async Task M6_Stage2_V5Datasets_ThrottleFailAccounting_DiscoveryAndStabilityMock_And_CacheProvenance_Work()
+    {
+        var repoRoot = FindRepoRoot();
+        var dataDir = Path.Combine(repoRoot, "evaluation", "data");
+
+        // 1. Validate V5 Prevention (72), Support Cards (6), Discovery (96), and manifest_v5.json LF hashes
+        var prevPath = Path.Combine(dataDir, "prevention_v5.jsonl");
+        var cardsPath = Path.Combine(dataDir, "support_pattern_cards_v5.json");
+        var discPath = Path.Combine(dataDir, "discovery_v5.jsonl");
+        var manPath = Path.Combine(dataDir, "manifest_v5.json");
+
+        var prevRecords = (await File.ReadAllLinesAsync(prevPath))
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => JsonSerializer.Deserialize<EvalReportItem>(l, JsonOpts)!)
+            .ToList();
+        Assert.Equal(72, prevRecords.Count);
+        Assert.Equal(12, prevRecords.Count(r => r.Split == "support"));
+        Assert.Equal(20, prevRecords.Count(r => r.Split == "validation"));
+        Assert.Equal(40, prevRecords.Count(r => r.Split == "test"));
+
+        var v5Cards = JsonSerializer.Deserialize<List<SupportCardItem>>(await File.ReadAllTextAsync(cardsPath), JsonOpts)!;
+        Assert.Equal(6, v5Cards.Count);
+        Assert.Empty(DatasetIntegrityValidator.ValidateDatasetAndCards(prevRecords, v5Cards));
+
+        var discRecords = (await File.ReadAllLinesAsync(discPath))
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => JsonSerializer.Deserialize<DiscoveryEvalRecord>(l, JsonOpts)!)
+            .ToList();
+        Assert.Equal(96, discRecords.Count);
+        Assert.Equal(36, discRecords.Count(r => r.Split == "validation"));
+        Assert.Equal(60, discRecords.Count(r => r.Split == "test"));
+        Assert.Equal(12, discRecords.Where(r => r.ExpectedClusterId is not null).Select(r => r.ExpectedClusterId!).Distinct().Count());
+
+        using var manDoc = JsonDocument.Parse(await File.ReadAllTextAsync(manPath));
+        var hashes = manDoc.RootElement.GetProperty("filesLfSha256");
+        Assert.Equal(hashes.GetProperty("support_pattern_cards_v5.json").GetString(), DatasetIntegrityValidator.ComputeNormalizedLfSha256(cardsPath));
+        Assert.Equal(hashes.GetProperty("prevention_v5.jsonl").GetString(), DatasetIntegrityValidator.ComputeNormalizedLfSha256(prevPath));
+        Assert.Equal(hashes.GetProperty("discovery_v5.jsonl").GetString(), DatasetIntegrityValidator.ComputeNormalizedLfSha256(discPath));
+
+        // 2. Verify ProviderThrottleGuard accurately tracks multi-attempt failures instead of hardcoding 1
+        var throttle = new ProviderThrottleGuard(chatDelayMs: 0, embedDelayMs: 0, maxRetries: 2);
+        throttle.ResetSampleAttemptTracker();
+        var attemptCounter = 0;
+        await Assert.ThrowsAsync<ApiProblemException>(() => throttle.ExecuteChatAsync<int>(() =>
+        {
+            attemptCounter++;
+            throw new ApiProblemException(StatusCodes.Status503ServiceUnavailable, "AI_UPSTREAM_503", "Transient", "Fail");
+        }));
+        var (trackedCalls, trackedRetries) = throttle.GetSampleAttemptTracker();
+        Assert.Equal(3, trackedCalls);
+        Assert.Equal(2, trackedRetries);
+
+        // 3. End-to-end mock_smoke CLI check for Stage 2 runners (support cache write + provenance mismatch + discovery + stability)
+        var tmpOut = Path.Combine(Path.GetTempPath(), $"sg_m6_s2_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpOut);
+        try
+        {
+            var runnerExe = Path.Combine(repoRoot, "evaluation", "runner", "bin", "Debug", "net10.0", "ScamGraph.EvalRunner.dll");
+            var cachePath = Path.Combine(tmpOut, "cache.json");
+
+            var (valExit, valErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--dataset", "v5", "--baseline", "ALL", "--split", "validation", "--ai-mode", "mock_smoke", "--support-cache", cachePath, "--out-dir", tmpOut],
+                new Dictionary<string, string>());
+            Assert.True(valExit == 0, $"V5 val mock_smoke failed: {valErr}");
+            Assert.True(File.Exists(cachePath));
+
+            var valRunDir = Directory.GetDirectories(tmpOut, "run-*").Single();
+            Assert.True(File.Exists(Path.Combine(valRunDir, "paired_ablation_diff.json")));
+
+            // Provenance mismatch check: change PromptVersion and confirm cache is rejected (exit 1)
+            var (badCacheExit, badCacheErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--dataset", "v5", "--baseline", "ALL", "--split", "test", "--ai-mode", "mock_smoke", "--support-cache", cachePath, "--out-dir", tmpOut],
+                new Dictionary<string, string> { ["AI__PromptVersion"] = "v9.9-changed" });
+            Assert.Equal(1, badCacheExit);
+            Assert.Contains("SUPPORT_CACHE_PROVENANCE_MISMATCH", badCacheErr, StringComparison.Ordinal);
+
+            // Discovery mock_smoke run
+            var (discExit, discErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--task", "discovery", "--split", "validation", "--ai-mode", "mock_smoke", "--support-cache", cachePath, "--out-dir", tmpOut],
+                new Dictionary<string, string>());
+            Assert.True(discExit == 0, $"Discovery mock_smoke failed: {discErr}");
+            var discRunDir = Directory.GetDirectories(tmpOut, "disc-v5-*").Single();
+            using var discMetrics = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(discRunDir, "discovery_metrics.json")));
+            Assert.True(discMetrics.RootElement.GetProperty("scenarioC_RepeatAndInvalidGuard").GetProperty("invalidGuardPassed").GetBoolean());
+
+            // Stability mock_smoke run
+            var frozenPath = Path.Combine(valRunDir, "frozen_config.json");
+            var (stabExit, stabErr) = await RunEvalRunnerCliAsync(
+                runnerExe,
+                ["--no-dotenv", "--task", "stability", "--ai-mode", "mock_smoke", "--frozen-config", frozenPath, "--support-cache", cachePath, "--run1-dir", valRunDir, "--out-dir", tmpOut],
+                new Dictionary<string, string>());
+            Assert.True(stabExit == 0, $"Stability mock_smoke failed: {stabErr}");
+            var stabRunDir = Directory.GetDirectories(tmpOut, "stability-v5-*").Single();
+            using var stabMetrics = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stabRunDir, "stability_metrics.json")));
+            Assert.Equal(36, stabMetrics.RootElement.GetProperty("totalSampleRuns").GetInt32());
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpOut)) Directory.Delete(tmpOut, recursive: true); } catch { /* ignore */ }
+        }
     }
 
     private static List<EvalReportItem> VerifyDatasetFiles(string jsonlPath, string cardsPath, string manifestPath, int expectedCount)

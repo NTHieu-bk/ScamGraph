@@ -770,7 +770,8 @@ public sealed class OpenAiProviderClient(
             }
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_opts.TimeoutSeconds, 1, 120)));
+            var hardTimeout = TimeSpan.FromSeconds(Math.Clamp(_opts.TimeoutSeconds, 1, 120));
+            timeoutCts.CancelAfter(hardTimeout);
 
             try
             {
@@ -786,7 +787,19 @@ public sealed class OpenAiProviderClient(
                 }
                 req.Content = new StringContent(serialized, Encoding.UTF8, "application/json");
 
-                using var resp = await httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+                using var resp = await httpClient
+                    .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                    .WaitAsync(hardTimeout + TimeSpan.FromSeconds(5), ct);
+                if ((int)resp.StatusCode is >= 300 and < 400)
+                {
+                    logger.LogWarning("AI provider redirect HTTP {StatusCode} blocked on {Path} to protect API credentials", (int)resp.StatusCode, relativePath);
+                    throw new ApiProblemException(
+                        StatusCodes.Status503ServiceUnavailable,
+                        "AI_UPSTREAM_REDIRECT_BLOCKED",
+                        "Từ chối chuyển hướng HTTP từ nhà cung cấp AI",
+                        $"Nhà cung cấp AI trả về mã chuyển hướng HTTP {(int)resp.StatusCode}; hệ thống chặn tự động redirect để bảo vệ khóa xác thực.");
+                }
+
                 var isTransient = resp.StatusCode == HttpStatusCode.TooManyRequests || (int)resp.StatusCode >= 500;
 
                 if (isTransient && attempt + 1 < maxAttempts)
@@ -816,7 +829,9 @@ public sealed class OpenAiProviderClient(
 
                 while (true)
                 {
-                    var read = await stream.ReadAsync(buffer, timeoutCts.Token);
+                    var read = await stream.ReadAsync(buffer, timeoutCts.Token)
+                        .AsTask()
+                        .WaitAsync(hardTimeout + TimeSpan.FromSeconds(5), ct);
                     if (read == 0) break;
                     totalRead += read;
                     if (totalRead > maxBytes)
@@ -849,8 +864,9 @@ public sealed class OpenAiProviderClient(
                 // Caller cancelled; propagate immediately without retrying
                 throw;
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
             {
+                if (ct.IsCancellationRequested) throw;
                 if (attempt + 1 < maxAttempts)
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
@@ -862,6 +878,21 @@ public sealed class OpenAiProviderClient(
                     "AI_PROVIDER_TIMEOUT",
                     "Quá thời gian chờ dịch vụ AI",
                     $"Nhà cung cấp AI không phản hồi trong giới hạn {_opts.TimeoutSeconds} giây. Vui lòng bấm Thử lại.");
+            }
+            catch (HttpRequestException ex)
+            {
+                logger.LogWarning("Transient HTTP transport error {ErrorType} on {Path}", ex.GetType().Name, relativePath);
+                if (attempt + 1 < maxAttempts)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(300), ct);
+                    continue;
+                }
+
+                throw new ApiProblemException(
+                    StatusCodes.Status503ServiceUnavailable,
+                    "AI_NETWORK_ERROR",
+                    "Lỗi kết nối tới nhà cung cấp AI",
+                    "Kết nối HTTPS tới dịch vụ AI bị gián đoạn tạm thời. Vui lòng thử lại.");
             }
         }
 

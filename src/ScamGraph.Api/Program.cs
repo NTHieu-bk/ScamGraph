@@ -79,7 +79,14 @@ builder.Services.AddDbContext<ScamGraphDbContext>((sp, options) =>
 });
 
 builder.Services.AddSingleton<DeterministicMockAiServices>();
-builder.Services.AddHttpClient<OpenAiProviderClient>();
+builder.Services.AddHttpClient<OpenAiProviderClient>()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(15),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(45)
+    });
 
 static bool UseMockAi(IServiceProvider sp)
 {

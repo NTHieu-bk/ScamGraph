@@ -1,0 +1,113 @@
+{
+  "datasetVersion": "scamgraph-v5-m6-stage2-1.0",
+  "createdAtUtc": "2026-11-29T11:30:00Z",
+  "provenance": "100% synthetic abstract Vietnamese datasets authored for ScamGraph V5 M6 Stage 2 evaluation. Zero real user messages, zero PII, only DEMO_* identifiers and .invalid domains.",
+  "nonLeakageGuarantees": [
+    "Support Pattern Cards V5 (6 cards) derive strictly from support split reports V5-PREV-SUP-01..12.",
+    "Zero templateFamily or campaignId overlap across support, validation, and test splits.",
+    "Novel scam families have zero matching support Pattern Cards (coveredBySupportPatternId=null / patternId=null).",
+    "Ground-truth RiskLevel and expectedClusterId are never injected into prompts or ReportClusteringService."
+  ],
+  "prevention": {
+    "file": "prevention_v5.jsonl",
+    "supportCardsFile": "support_pattern_cards_v5.json",
+    "totalSamples": 72,
+    "supportCardsCount": 6,
+    "splits": {
+      "support": {
+        "scam": 12
+      },
+      "validation": {
+        "total": 20,
+        "knownScam": 8,
+        "novelScam": 3,
+        "benignHardNegative": 7,
+        "ambiguous": 2
+      },
+      "test": {
+        "total": 40,
+        "knownScam": 14,
+        "novelScam": 6,
+        "benignHardNegative": 17,
+        "ambiguous": 3
+      }
+    },
+    "predeclaredPilotIds": [
+      "V5-PREV-VAL-01",
+      "V5-PREV-VAL-02",
+      "V5-PREV-VAL-03",
+      "V5-PREV-VAL-04",
+      "V5-PREV-VAL-05"
+    ],
+    "predeclaredStabilityIds": [
+      "V5-PREV-VAL-01",
+      "V5-PREV-VAL-04",
+      "V5-PREV-VAL-06",
+      "V5-PREV-VAL-02",
+      "V5-PREV-VAL-12",
+      "V5-PREV-VAL-13",
+      "V5-PREV-VAL-03",
+      "V5-PREV-VAL-14",
+      "V5-PREV-VAL-15",
+      "V5-PREV-VAL-16",
+      "V5-PREV-VAL-05",
+      "V5-PREV-VAL-20"
+    ],
+    "predeclaredSemanticReviewIds": [
+      "V5-PREV-TST-01",
+      "V5-PREV-TST-04",
+      "V5-PREV-TST-06",
+      "V5-PREV-TST-09",
+      "V5-PREV-TST-11",
+      "V5-PREV-TST-13",
+      "V5-PREV-TST-15",
+      "V5-PREV-TST-16",
+      "V5-PREV-TST-18",
+      "V5-PREV-TST-21",
+      "V5-PREV-TST-22",
+      "V5-PREV-TST-23",
+      "V5-PREV-TST-25",
+      "V5-PREV-TST-31",
+      "V5-PREV-TST-38"
+    ]
+  },
+  "discovery": {
+    "file": "discovery_v5.jsonl",
+    "totalReports": 96,
+    "cohesiveScamFamiliesCount": 12,
+    "validation": {
+      "total": 36,
+      "cohesiveFamilies": 4,
+      "roles": {
+        "known_scam": 8,
+        "novel_scam": 8,
+        "duplicate": 2,
+        "chain_trap": 3,
+        "shared_id_decoy": 3,
+        "benign_cohesive_control": 5,
+        "hard_negative": 4,
+        "insufficient_info": 3
+      }
+    },
+    "test": {
+      "total": 60,
+      "cohesiveFamilies": 8,
+      "roles": {
+        "known_scam": 13,
+        "novel_scam": 21,
+        "duplicate": 3,
+        "chain_trap": 3,
+        "shared_id_decoy": 2,
+        "singleton_scam": 2,
+        "benign_cohesive_control": 6,
+        "hard_negative": 6,
+        "insufficient_info": 4
+      }
+    }
+  },
+  "filesLfSha256": {
+    "support_pattern_cards_v5.json": "4584f8f03985948665436f68b028c527af1a3f13a0bb7c3f52d26beb57ecf90f",
+    "prevention_v5.jsonl": "00fcc6fcbc77228a1e1b902424823a527f791754b329aac33930ca6a0ed15743",
+    "discovery_v5.jsonl": "6b6f36b56655745acc2cd9601f02584c4ac703c1abcb5e92af8145a5ce38013c"
+  }
+}

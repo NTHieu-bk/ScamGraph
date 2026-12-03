@@ -1,0 +1,21 @@
+﻿{
+  "provider": "OpenAI",
+  "baseUrl": "https://1gw.gwai.cloud/v1",
+  "chatModel": "gemini-3.8-flash",
+  "embeddingModel": "gemini-embedding-001",
+  "embeddingDimension": 1536,
+  "promptVersion": "v4.1",
+  "descriptorVersion": "desc-v1",
+  "topK": 5,
+  "minimumSimilarity": 0.65,
+  "chatProtocol": "AnthropicMessages",
+  "embeddingBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "modelIdentityUnverifiedViaGateway": true,
+  "anthropicMaxTokens": 4096,
+  "timeoutSeconds": 60,
+  "maxRetries": 2,
+  "minChatSpacingMs": 0,
+  "minEmbeddingSpacingMs": 1000,
+  "discoveryIntraClusterThreshold": 0.78,
+  "discoveryCoverageThreshold": 0.65
+}

@@ -30,7 +30,7 @@ if (args.Contains("--load-dotenv", StringComparer.OrdinalIgnoreCase) ||
     (!args.Contains("--no-dotenv", StringComparer.OrdinalIgnoreCase) &&
      string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AI__ApiKey"))))
 {
-    TryPopulateEnvFromDotEnv(repoRoot);
+    EvalConfigHelpers.TryPopulateEnvFromDotEnv(repoRoot);
 }
 
 var argsMap = ParseArgs(args);
@@ -40,14 +40,28 @@ if (args.Contains("--live-smoke", StringComparer.OrdinalIgnoreCase))
     return await RunLiveSmokeAsync(argsMap, jsonOpts, repoRoot);
 }
 
+var taskMode = (argsMap.GetValueOrDefault("task") ?? "prevention").ToLowerInvariant();
+if (taskMode == "discovery")
+{
+    return await DiscoveryEvalRunner.RunAsync(argsMap, jsonOpts, jsonLineOpts, repoRoot);
+}
+if (taskMode == "stability")
+{
+    return await StabilityEvalRunner.RunAsync(argsMap, jsonOpts, jsonLineOpts, repoRoot);
+}
+if (taskMode != "prevention")
+{
+    Console.Error.WriteLine($"INVALID_ARGUMENT: Unknown --task '{taskMode}'. Allowed: prevention, discovery, stability.");
+    return 1;
+}
+
 var requestedBaseline = (argsMap.GetValueOrDefault("baseline") ?? "A").ToUpperInvariant();
 var targetSplit = (argsMap.GetValueOrDefault("split") ?? "test").ToLowerInvariant();
 var datasetVariant = (argsMap.GetValueOrDefault("dataset") ?? "v1").ToLowerInvariant();
 var aiMode = (argsMap.GetValueOrDefault("ai-mode") ?? Environment.GetEnvironmentVariable("AI__Mode") ?? "live").ToLowerInvariant();
 
-var aiOpts = LoadAiOptionsFromEnv(aiMode);
+var aiOpts = EvalConfigHelpers.LoadAiOptionsFromEnv(aiMode);
 
-// Opt-in Free Tier throttling & checkpoint/resume flags (respects AI__MinChatSpacingMs / AI__MinEmbeddingSpacingMs when CLI flags omitted)
 var hasDelayArg = int.TryParse(argsMap.GetValueOrDefault("delay-ms"), out var dAll) && dAll >= 0;
 var defaultDelayMs = hasDelayArg ? dAll : 0;
 var chatDelayMs = int.TryParse(argsMap.GetValueOrDefault("chat-delay-ms"), out var dChat) && dChat >= 0
@@ -59,6 +73,7 @@ var embedDelayMs = int.TryParse(argsMap.GetValueOrDefault("embed-delay-ms"), out
 var maxRunnerRetries = int.TryParse(argsMap.GetValueOrDefault("max-retries"), out var mr) && mr >= 0 ? Math.Min(mr, 5) : 0;
 var resumeDirArg = argsMap.GetValueOrDefault("resume-dir");
 var frozenConfigPathArg = argsMap.GetValueOrDefault("frozen-config");
+var supportCacheArg = argsMap.GetValueOrDefault("support-cache");
 
 var allowedBaselines = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "A", "B", "C", "D_NO_CARDS", "D", "ALL" };
 if (!allowedBaselines.Contains(requestedBaseline))
@@ -82,9 +97,12 @@ if (aiMode is not ("live" or "mock_smoke"))
 var dataDir = argsMap.TryGetValue("data-dir", out var dd) ? Path.GetFullPath(dd) : Path.Combine(repoRoot, "evaluation", "data");
 var outRoot = argsMap.TryGetValue("out-dir", out var od) ? Path.GetFullPath(od) : Path.Combine(repoRoot, "evaluation", "results");
 
-var (jsonlFile, cardsFile) = datasetVariant == "v2"
-    ? ("challenge_hard_v2.jsonl", "support_pattern_cards_v2.json")
-    : ("synthetic_reports_100.jsonl", "support_pattern_cards.json");
+var (jsonlFile, cardsFile) = datasetVariant switch
+{
+    "v5" => ("prevention_v5.jsonl", "support_pattern_cards_v5.json"),
+    "v2" => ("challenge_hard_v2.jsonl", "support_pattern_cards_v2.json"),
+    _ => ("synthetic_reports_100.jsonl", "support_pattern_cards.json")
+};
 
 var jsonlPath = Path.Combine(dataDir, jsonlFile);
 var cardsPath = Path.Combine(dataDir, cardsFile);
@@ -121,6 +139,7 @@ var datasetLfSha256 = DatasetIntegrityValidator.ComputeNormalizedLfSha256(jsonlP
 var cardsSha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(cardsPath)));
 var cardsLfSha256 = DatasetIntegrityValidator.ComputeNormalizedLfSha256(cardsPath);
 var splitContentSha256 = DatasetIntegrityValidator.ComputeSplitSha256(evalRecords);
+var supportSplitContentSha256 = DatasetIntegrityValidator.ComputeSplitSha256(supportRecords);
 
 var verifiedPricing = TryLoadVerifiedPricingFromEnv();
 
@@ -133,28 +152,9 @@ var baselinesToRun = requestedBaseline switch
 
 var needsLlm = baselinesToRun.Any(b => b != "A");
 
-var sanitizedBaseUrl = SanitizeEndpointUrl(aiOpts.BaseUrl);
-var sanitizedEmbeddingBaseUrl = string.IsNullOrWhiteSpace(aiOpts.EmbeddingBaseUrl)
-    ? string.Empty
-    : SanitizeEndpointUrl(aiOpts.EmbeddingBaseUrl);
-var sanitizedProtocol = string.IsNullOrWhiteSpace(aiOpts.ChatProtocol) ? "OpenAiChatCompletions" : aiOpts.ChatProtocol;
-var modelIdentityUnverified = needsLlm && aiMode == "live" && !IsOfficialFirstPartyEndpoint(sanitizedBaseUrl);
-
-// Build non-secret frozen config snapshot BEFORE any provider request
-var currentConfig = new FrozenConfigSnapshot(
-    Provider: needsLlm ? aiOpts.Provider : "none (deterministic rules)",
-    BaseUrl: needsLlm ? sanitizedBaseUrl : "none",
-    ChatModel: needsLlm ? (aiMode == "mock_smoke" ? "mock-structured-v4" : aiOpts.ChatModel) : "none",
-    EmbeddingModel: needsLlm ? aiOpts.EmbeddingModel : "none",
-    EmbeddingDimension: aiOpts.EmbeddingDimension,
-    PromptVersion: aiOpts.PromptVersion,
-    DescriptorVersion: aiOpts.DescriptorVersion,
-    TopK: aiOpts.TopK,
-    MinimumSimilarity: aiOpts.MinimumSimilarity,
-    ChatProtocol: needsLlm ? sanitizedProtocol : "OpenAiChatCompletions",
-    EmbeddingBaseUrl: needsLlm ? sanitizedEmbeddingBaseUrl : string.Empty,
-    ModelIdentityUnverifiedViaGateway: modelIdentityUnverified);
-var currentConfigSha256 = ComputeConfigSha256(currentConfig);
+var currentConfig = EvalConfigHelpers.BuildSnapshot(
+    aiOpts, needsLlm, aiMode, maxRunnerRetries, chatDelayMs, embedDelayMs);
+var currentConfigSha256 = EvalConfigHelpers.ComputeConfigSha256(currentConfig);
 
 // Strict --frozen-config enforcement before first provider request (M1.4 Task 5 / IMPLEMENT_V5 §11.1)
 if (!string.IsNullOrWhiteSpace(frozenConfigPathArg))
@@ -167,7 +167,7 @@ if (!string.IsNullOrWhiteSpace(frozenConfigPathArg))
     }
 
     var expectedFrozen = JsonSerializer.Deserialize<FrozenConfigSnapshot>(File.ReadAllText(fullFrozenPath), jsonOpts);
-    if (expectedFrozen is null || !ConfigsMatch(expectedFrozen, currentConfig))
+    if (expectedFrozen is null || !EvalConfigHelpers.ConfigsMatch(expectedFrozen, currentConfig))
     {
         Console.Error.WriteLine("FROZEN_CONFIG_MISMATCH: Current runtime config does not match --frozen-config.");
         Console.Error.WriteLine($"  Expected: {JsonSerializer.Serialize(expectedFrozen, jsonLineOpts)}");
@@ -176,7 +176,7 @@ if (!string.IsNullOrWhiteSpace(frozenConfigPathArg))
     }
 }
 
-if (needsLlm && aiMode == "live" && HasLiveCredentialGap(aiOpts, out var credReason))
+if (needsLlm && aiMode == "live" && EvalConfigHelpers.HasLiveCredentialGap(aiOpts, out var credReason))
 {
     Console.Error.WriteLine($"BLOCKED: {credReason} Refusing to fabricate LLM benchmark scores.");
     return 2;
@@ -222,7 +222,7 @@ if (!string.IsNullOrWhiteSpace(resumeDirArg))
                        prevCardsSha == cardsLfSha256 ||
                        (!string.IsNullOrEmpty(prevCardsLfSha) && prevCardsLfSha == cardsLfSha256);
 
-    if (prevCfg is null || !ConfigsMatch(prevCfg, currentConfig) ||
+    if (prevCfg is null || !EvalConfigHelpers.ConfigsMatch(prevCfg, currentConfig) ||
         !datasetMatches || !cardsMatches || prevSplit != targetSplit ||
         !string.Equals(prevAiMode, aiMode, StringComparison.OrdinalIgnoreCase) ||
         !prevBaselines.SequenceEqual(baselinesToRun, StringComparer.Ordinal))
@@ -242,11 +242,36 @@ else
 
 var checkpointSetupPath = Path.Combine(runDir, "checkpoint_setup.json");
 var checkpointOutcomesPath = Path.Combine(runDir, "checkpoint_outcomes.jsonl");
+var sourceCommit = EvalConfigHelpers.ResolveGitShortCommit(repoRoot);
 
 // Load checkpoint state early so manifest & resume preserve setup and prior failed-attempt history
 var setupState = File.Exists(checkpointSetupPath)
     ? JsonSerializer.Deserialize<SetupCheckpointState>(File.ReadAllText(checkpointSetupPath), jsonOpts) ?? new SetupCheckpointState()
     : new SetupCheckpointState();
+
+var supportCacheReused = false;
+string? supportCacheOriginRunId = null;
+var expectedSupportProvenance = EvalConfigHelpers.ComputeSupportCacheProvenanceSha256(
+    currentConfigSha256, cardsLfSha256, supportSplitContentSha256, currentConfig);
+
+if (!string.IsNullOrWhiteSpace(supportCacheArg) && needsLlm)
+{
+    var fullSupportCachePath = Path.GetFullPath(supportCacheArg);
+    if (File.Exists(fullSupportCachePath))
+    {
+        var loadedCache = JsonSerializer.Deserialize<VerifiedSupportCacheFile>(File.ReadAllText(fullSupportCachePath), jsonOpts);
+        if (loadedCache is null || !string.Equals(loadedCache.ProvenanceKeySha256, expectedSupportProvenance, StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine("SUPPORT_CACHE_PROVENANCE_MISMATCH: Existing --support-cache does not match current model/prompt/descriptor/support hashes.");
+            return 1;
+        }
+        foreach (var (k, v) in loadedCache.SupportReports) setupState.SupportReports[k] = v;
+        foreach (var (k, v) in loadedCache.SupportCards) setupState.SupportCards[k] = v;
+        supportCacheReused = true;
+        supportCacheOriginRunId = loadedCache.OriginRunId;
+        Console.WriteLine($"Reusing verified support cache ({loadedCache.SupportReports.Count} reports, {loadedCache.SupportCards.Count} cards) from {loadedCache.OriginRunId}.");
+    }
+}
 
 var completedOutcomes = new Dictionary<string, PersistedOutcomeRecord>(StringComparer.Ordinal);
 var priorFailedCheckpointRecords = 0;
@@ -292,9 +317,12 @@ void WriteManifest(string status, string? stopReason = null)
 {
     var manifest = new
     {
+        manifestSchemaVersion = "v5.2",
+        task = "prevention",
         runId,
         executedAtUtc = startedAtUtc,
         updatedAtUtc = DateTimeOffset.UtcNow,
+        sourceCommit,
         status,
         stopReason,
         datasetVariant,
@@ -307,12 +335,18 @@ void WriteManifest(string status, string? stopReason = null)
         split = targetSplit,
         splitContentSha256,
         aiMode,
+        promptVersion = aiOpts.PromptVersion,
+        descriptorVersion = aiOpts.DescriptorVersion,
         configSha256 = currentConfigSha256,
         baselinesExecuted = baselinesToRun,
         throttling = new { chatDelayMs, embedDelayMs, maxRunnerRetries },
         isMockSmokeNotLiveBenchmark = aiMode != "live",
         pairedAblationReusedExtractionAndEmbedding = baselinesToRun.Contains("D_NO_CARDS") && baselinesToRun.Contains("D") && needsLlm,
         pricingRatesConfigured = verifiedPricing is not null,
+        embeddingUsagePolicy = "unknown_not_reported_when_omitted_by_provider_never_interpreted_as_zero",
+        attemptCounterScopeNote = "EvalRunner tracks run-local HTTP attempts; API server ProviderAttemptSnapshot is process-local while GlobalQuotaCounters is persisted in PostgreSQL.",
+        supportCacheReused,
+        supportCacheOriginRunId,
         priorFailedAttemptsFromCheckpoint = new
         {
             failedRecordsCount = priorFailedCheckpointRecords,
@@ -336,7 +370,7 @@ WriteManifest("in_progress");
 IExtractionService? extractor = null;
 IEmbeddingService? embedder = null;
 IAssessmentService? assessor = null;
-using var httpClient = new HttpClient();
+using var httpClient = EvalConfigHelpers.CreateNoRedirectHttpClient();
 
 if (needsLlm)
 {
@@ -349,31 +383,7 @@ if (needsLlm)
     }
     else
     {
-        // Spacing is enforced once by ProviderThrottleGuard in EvalRunner
-        var runnerClientOpts = new AiOptions
-        {
-            Provider = aiOpts.Provider,
-            ChatProtocol = aiOpts.ChatProtocol,
-            BaseUrl = aiOpts.BaseUrl,
-            ApiKey = aiOpts.ApiKey,
-            EmbeddingBaseUrl = aiOpts.EmbeddingBaseUrl,
-            EmbeddingApiKey = aiOpts.EmbeddingApiKey,
-            ChatModel = aiOpts.ChatModel,
-            EmbeddingModel = aiOpts.EmbeddingModel,
-            EmbeddingDimension = aiOpts.EmbeddingDimension,
-            AnthropicMaxTokens = aiOpts.AnthropicMaxTokens,
-            Mode = aiOpts.Mode,
-            TopK = aiOpts.TopK,
-            MinimumSimilarity = aiOpts.MinimumSimilarity,
-            TimeoutSeconds = aiOpts.TimeoutSeconds,
-            MaxResponseBytes = aiOpts.MaxResponseBytes,
-            MaxRetriesPerCall = aiOpts.MaxRetriesPerCall,
-            MinRequestSpacingMs = 0,
-            MinChatSpacingMs = 0,
-            MinEmbeddingSpacingMs = 0,
-            PromptVersion = aiOpts.PromptVersion,
-            DescriptorVersion = aiOpts.DescriptorVersion
-        };
+        var runnerClientOpts = EvalConfigHelpers.CreateRunnerClientOptions(aiOpts);
         var live = new OpenAiProviderClient(httpClient, Options.Create(runnerClientOpts), NullLogger<OpenAiProviderClient>.Instance);
         extractor = live;
         embedder = live;
@@ -472,6 +482,34 @@ try
                 supportCardEmbeddings.Add((cardGuid, sc, dto, emb.Vector));
             }
         }
+
+        // Write verified --support-cache after all support reports & cards are ready if file did not exist yet
+        if (!string.IsNullOrWhiteSpace(supportCacheArg) && !supportCacheReused)
+        {
+            var fullSupportCachePath = Path.GetFullPath(supportCacheArg);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullSupportCachePath)!);
+            var cacheFile = new VerifiedSupportCacheFile
+            {
+                ProvenanceKeySha256 = expectedSupportProvenance,
+                OriginRunId = runId,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                ConfigSha256 = currentConfigSha256,
+                SupportCardsLfSha256 = cardsLfSha256,
+                SupportSplitContentSha256 = supportSplitContentSha256,
+                ChatModel = currentConfig.ChatModel,
+                EmbeddingModel = currentConfig.EmbeddingModel,
+                EmbeddingDimension = currentConfig.EmbeddingDimension,
+                PromptVersion = currentConfig.PromptVersion,
+                DescriptorVersion = currentConfig.DescriptorVersion,
+                SetupChatHttpCalls = setupState.SetupChatHttpCalls,
+                SetupChatRetries = setupState.SetupChatRetries,
+                SetupEmbedHttpCalls = setupState.SetupEmbedHttpCalls,
+                SetupEmbedRetries = setupState.SetupEmbedRetries,
+                SupportReports = setupState.SupportReports,
+                SupportCards = setupState.SupportCards
+            };
+            File.WriteAllText(fullSupportCachePath, JsonSerializer.Serialize(cacheFile, jsonOpts), Encoding.UTF8);
+        }
     }
 
     // Paired ablation cache so D_NO_CARDS and D share identical extraction + report embedding per report
@@ -479,7 +517,9 @@ try
     var isPairedAblation = baselinesToRun.Contains("D_NO_CARDS") && baselinesToRun.Contains("D");
 
     var allMetrics = new Dictionary<string, BaselineMetricsSummary>();
+    var allOutcomesByBaseline = new Dictionary<string, List<SingleEvalOutcome>>();
     var resultLines = new List<string>();
+    var outcomeBreakdown = new Dictionary<string, object>();
 
     foreach (var baseline in baselinesToRun)
     {
@@ -522,6 +562,7 @@ try
                 continue;
             }
 
+            throttle.ResetSampleAttemptTracker();
             var swTotal = Stopwatch.StartNew();
             try
             {
@@ -685,6 +726,7 @@ try
                 var persisted = PersistedOutcomeRecord.FromOutcome(outcome);
                 completedOutcomes[outcomeKey] = persisted;
                 AppendOutcomeCheckpoint(persisted);
+                if (needsLlm) Console.WriteLine($"[Eval] {baseline} {rec.Id} -> {outcome.PredictedRisk} ({outcome.LatencyMs}ms, http={outcome.ActualProviderHttpCalls})");
             }
             catch (QuotaExhaustedException qex)
             {
@@ -697,10 +739,11 @@ try
             catch (Exception ex)
             {
                 swTotal.Stop();
+                var (actualHttpUsed, retriesUsed) = throttle.GetSampleAttemptTracker();
                 var sanitizedErr = ex is ApiProblemException ape ? ape.ErrorCode : ex.GetType().Name;
                 var failedOutcome = new SingleEvalOutcome(
-                    baseline, rec, "failed", [], 0, 0, swTotal.ElapsedMilliseconds, null, 0, 0, 0, 1, true, sanitizedErr,
-                    EmbeddingUsageReported: false, ActualProviderHttpCalls: 1, RetryCalls: 0);
+                    baseline, rec, "failed", [], 0, 0, swTotal.ElapsedMilliseconds, null, 0, 0, 0, actualHttpUsed, true, sanitizedErr,
+                    EmbeddingUsageReported: false, ActualProviderHttpCalls: actualHttpUsed, RetryCalls: retriesUsed);
                 outcomes.Add(failedOutcome);
                 AppendOutcomeCheckpoint(PersistedOutcomeRecord.FromOutcome(failedOutcome));
             }
@@ -711,6 +754,14 @@ try
             break;
         }
 
+        allOutcomesByBaseline[baseline] = outcomes;
+        outcomeBreakdown[baseline] = new
+        {
+            firstPassSucceeded = outcomes.Count(o => !o.Failed && o.RetryCalls == 0),
+            succeededAfterRetry = outcomes.Count(o => !o.Failed && o.RetryCalls > 0),
+            terminalFailed = outcomes.Count(o => o.Failed)
+        };
+
         foreach (var o in outcomes)
         {
             resultLines.Add(JsonSerializer.Serialize(new
@@ -720,6 +771,7 @@ try
                 split = o.Record.Split,
                 isAmbiguous = o.Record.IsAmbiguous,
                 isScamGroundTruth = o.Record.IsScam,
+                expectedPatternId = o.Record.PatternId,
                 predictedRiskLevel = o.PredictedRisk,
                 top5Patterns = o.Top5Patterns,
                 emittedQuotes = o.TotalQuotesEmitted,
@@ -756,13 +808,117 @@ try
     }
 
     File.WriteAllLines(Path.Combine(runDir, "results.jsonl"), resultLines, Encoding.UTF8);
+
+    // Emit paired sample-level diff for D_NO_CARDS vs D + human semantic review worksheet (PENDING_HUMAN_REVIEW)
+    if (allOutcomesByBaseline.TryGetValue("D_NO_CARDS", out var noCardsList) &&
+        allOutcomesByBaseline.TryGetValue("D", out var withCardsList))
+    {
+        var noMap = noCardsList.ToDictionary(x => x.Record.Id, StringComparer.Ordinal);
+        var diffs = new List<object>();
+        foreach (var dOut in withCardsList)
+        {
+            if (!noMap.TryGetValue(dOut.Record.Id, out var ncOut)) continue;
+            var riskChanged = ncOut.PredictedRisk != dOut.PredictedRisk;
+            var retrieved = dOut.Top5Patterns.Count > 0;
+            if (!riskChanged && !retrieved) continue;
+
+            var deltaCategory = !riskChanged
+                ? "same_risk_rag_retrieved"
+                : dOut.Record.IsScam && dOut.PredictedRisk == DomainStates.RiskLevel.Suspicious && ncOut.PredictedRisk != DomainStates.RiskLevel.Suspicious
+                    ? "missed_or_abstain_to_correct_scam"
+                    : dOut.Record.IsScam && ncOut.PredictedRisk == DomainStates.RiskLevel.Suspicious && dOut.PredictedRisk != DomainStates.RiskLevel.Suspicious
+                        ? "correct_scam_to_fn_or_abstain"
+                        : !dOut.Record.IsScam && dOut.PredictedRisk == DomainStates.RiskLevel.Suspicious && ncOut.PredictedRisk != DomainStates.RiskLevel.Suspicious
+                            ? "benign_to_false_positive"
+                            : !dOut.Record.IsScam && ncOut.PredictedRisk == DomainStates.RiskLevel.Suspicious && dOut.PredictedRisk != DomainStates.RiskLevel.Suspicious
+                                ? "fp_corrected_to_benign_or_abstain"
+                                : "other_risk_change";
+
+            diffs.Add(new
+            {
+                reportId = dOut.Record.Id,
+                category = dOut.Record.Category,
+                isScamGroundTruth = dOut.Record.IsScam,
+                isAmbiguous = dOut.Record.IsAmbiguous,
+                expectedPatternId = dOut.Record.PatternId,
+                riskNoCards = ncOut.PredictedRisk,
+                riskWithCards = dOut.PredictedRisk,
+                riskChanged,
+                top5Patterns = dOut.Top5Patterns,
+                deltaCategory
+            });
+        }
+
+        File.WriteAllText(
+            Path.Combine(runDir, "paired_ablation_diff.json"),
+            JsonSerializer.Serialize(new
+            {
+                runId,
+                split = targetSplit,
+                totalCompared = withCardsList.Count,
+                riskChangedCount = diffs.Count(x => (bool)x.GetType().GetProperty("riskChanged")!.GetValue(x)!),
+                differences = diffs
+            }, jsonOpts),
+            Encoding.UTF8);
+
+        if (datasetVariant == "v5" && targetSplit == "test")
+        {
+            var manifestV5Path = Path.Combine(dataDir, "manifest_v5.json");
+            var reviewIds = new HashSet<string>(StringComparer.Ordinal);
+            if (File.Exists(manifestV5Path))
+            {
+                using var m5 = JsonDocument.Parse(File.ReadAllText(manifestV5Path));
+                foreach (var el in m5.RootElement.GetProperty("prevention").GetProperty("predeclaredSemanticReviewIds").EnumerateArray())
+                {
+                    reviewIds.Add(el.GetString()!);
+                }
+            }
+            foreach (var dOut in withCardsList)
+            {
+                if (noMap.TryGetValue(dOut.Record.Id, out var ncOut) && ncOut.PredictedRisk != dOut.PredictedRisk)
+                {
+                    reviewIds.Add(dOut.Record.Id);
+                }
+            }
+
+            var reviewRows = withCardsList
+                .Where(o => reviewIds.Contains(o.Record.Id))
+                .Select(o => new
+                {
+                    reportId = o.Record.Id,
+                    category = o.Record.Category,
+                    predictedNoCards = noMap[o.Record.Id].PredictedRisk,
+                    predictedWithCards = o.PredictedRisk,
+                    citedTop5 = o.Top5Patterns,
+                    groundedQuotesCount = o.GroundedQuotesVerified,
+                    humanReviewStatus = "PENDING_HUMAN_REVIEW",
+                    humanRationaleCorrectnessScore = (string?)null,
+                    humanReviewerNotes = (string?)null
+                })
+                .ToList();
+
+            File.WriteAllText(
+                Path.Combine(runDir, "semantic_review_sheet.json"),
+                JsonSerializer.Serialize(new
+                {
+                    status = "PENDING_HUMAN_REVIEW",
+                    note = "Generated objectively for human reviewer scoring. Never auto-filled by AI.",
+                    samplesCount = reviewRows.Count,
+                    items = reviewRows
+                }, jsonOpts),
+                Encoding.UTF8);
+        }
+    }
+
     WriteManifest("completed");
 
     var fullMetricsPayload = new
     {
+        manifestSchemaVersion = "v5.2",
         runId,
         executedAtUtc = startedAtUtc,
         completedAtUtc = DateTimeOffset.UtcNow,
+        sourceCommit,
         status = "completed",
         datasetVariant,
         datasetFile = jsonlFile,
@@ -774,9 +930,13 @@ try
         split = targetSplit,
         splitContentSha256,
         aiMode,
+        promptVersion = aiOpts.PromptVersion,
+        descriptorVersion = aiOpts.DescriptorVersion,
         configSha256 = currentConfigSha256,
         isMockSmokeNotLiveBenchmark = aiMode != "live",
         pairedAblationReusedExtractionAndEmbedding = isPairedAblation && needsLlm,
+        supportCacheReused,
+        supportCacheOriginRunId,
         priorFailedAttemptsFromCheckpoint = new
         {
             failedRecordsCount = priorFailedCheckpointRecords,
@@ -791,6 +951,7 @@ try
             embedRetries = setupState.SetupEmbedRetries,
             setupEmbeddingUsageStatus = ResolveSetupEmbeddingUsageStatus()
         },
+        outcomeAttemptBreakdown = outcomeBreakdown,
         frozenConfig = currentConfig,
         investigationTimeSeconds = "N/A (requires consented paired human analyst study)",
         baselines = allMetrics
@@ -802,7 +963,7 @@ try
     Console.WriteLine($"Evaluation complete. Artifacts written to: {runDir}");
     foreach (var (k, m) in allMetrics)
     {
-        Console.WriteLine($"[{k}] Coverage={m.CoverageRate} (DecidedNonAmbig={m.DecidedNonAmbiguousSamples}, DecidedAmbig={m.DecidedAmbiguousSamples}, Abstain={m.AbstainedCount}, Err={m.ErrorCount}) | DecidedF1={m.DecidedF1} | PessF1={m.AllSamplePessimisticF1} | DecidedFPR={m.DecidedFalsePositiveRate} | PatRecall@5={m.PatternRecallAt5} | EmbUsage={m.EmbeddingUsageStatus} | HttpCalls={m.ActualProviderHttpCalls} (Retries={m.RetryCalls})");
+        Console.WriteLine($"[{k}] Coverage={m.CoverageRate} (DecidedNonAmbig={m.DecidedNonAmbiguousSamples}, DecidedAmbig={m.DecidedAmbiguousSamples}, Abstain={m.AbstainedCount}, Err={m.ErrorCount}) | DecidedF1={m.DecidedF1} | PessF1={m.AllSamplePessimisticF1} | DecidedFPR={m.DecidedFalsePositiveRate} | AllBenignFPR={m.AllSampleFalsePositiveRate} | PatRecall@5={m.PatternRecallAt5} | EmbUsage={m.EmbeddingUsageStatus} | HttpCalls={m.ActualProviderHttpCalls} (Retries={m.RetryCalls})");
     }
     return 0;
 }
@@ -813,50 +974,10 @@ catch (QuotaExhaustedException qex)
     return 3;
 }
 
-static bool ConfigsMatch(FrozenConfigSnapshot a, FrozenConfigSnapshot b)
-{
-    static string NormProto(string? p) => string.IsNullOrWhiteSpace(p) ? "OpenAiChatCompletions" : p.Trim();
-    static string NormUrl(string? u) => string.IsNullOrWhiteSpace(u) ? string.Empty : u.Trim().TrimEnd('/');
-
-    var protoA = NormProto(a.ChatProtocol);
-    var protoB = NormProto(b.ChatProtocol);
-    var effEmbA = string.IsNullOrWhiteSpace(a.EmbeddingBaseUrl) ? NormUrl(a.BaseUrl) : NormUrl(a.EmbeddingBaseUrl);
-    var effEmbB = string.IsNullOrWhiteSpace(b.EmbeddingBaseUrl) ? NormUrl(b.BaseUrl) : NormUrl(b.EmbeddingBaseUrl);
-    var hybridActive = !string.Equals(protoA, "OpenAiChatCompletions", StringComparison.OrdinalIgnoreCase)
-                       || !string.Equals(effEmbA, NormUrl(a.BaseUrl), StringComparison.OrdinalIgnoreCase);
-
-    return string.Equals(a.Provider, b.Provider, StringComparison.OrdinalIgnoreCase)
-           && string.Equals(a.ChatModel, b.ChatModel, StringComparison.Ordinal)
-           && string.Equals(a.EmbeddingModel, b.EmbeddingModel, StringComparison.Ordinal)
-           && a.EmbeddingDimension == b.EmbeddingDimension
-           && string.Equals(a.PromptVersion, b.PromptVersion, StringComparison.Ordinal)
-           && string.Equals(a.DescriptorVersion, b.DescriptorVersion, StringComparison.Ordinal)
-           && a.TopK == b.TopK
-           && Math.Abs(a.MinimumSimilarity - b.MinimumSimilarity) < 1e-9
-           && string.Equals(protoA, protoB, StringComparison.OrdinalIgnoreCase)
-           && string.Equals(effEmbA, effEmbB, StringComparison.OrdinalIgnoreCase)
-           && (!hybridActive || string.Equals(NormUrl(a.BaseUrl), NormUrl(b.BaseUrl), StringComparison.OrdinalIgnoreCase));
-}
-
-static string ComputeConfigSha256(FrozenConfigSnapshot cfg)
-{
-    var normProto = string.IsNullOrWhiteSpace(cfg.ChatProtocol) ? "OpenAiChatCompletions" : cfg.ChatProtocol.Trim();
-    var normEmbUrl = string.IsNullOrWhiteSpace(cfg.EmbeddingBaseUrl) ? cfg.BaseUrl : cfg.EmbeddingBaseUrl;
-    var isLegacyV4Shape = string.Equals(normProto, "OpenAiChatCompletions", StringComparison.OrdinalIgnoreCase)
-                          && string.Equals(normEmbUrl.TrimEnd('/'), cfg.BaseUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
-
-    // Keep exact V4 canonical string when OpenAI-compatible single-endpoint config is active so M1.4 frozen hashes stay invariant
-    var canonical = isLegacyV4Shape
-        ? string.Create(CultureInfo.InvariantCulture, $"{cfg.Provider}|{cfg.ChatModel}|{cfg.EmbeddingModel}|{cfg.EmbeddingDimension}|{cfg.PromptVersion}|{cfg.DescriptorVersion}|{cfg.TopK}|{cfg.MinimumSimilarity:0.####}")
-        : string.Create(CultureInfo.InvariantCulture, $"{cfg.Provider}|{cfg.ChatModel}|{cfg.EmbeddingModel}|{cfg.EmbeddingDimension}|{cfg.PromptVersion}|{cfg.DescriptorVersion}|{cfg.TopK}|{cfg.MinimumSimilarity:0.####}|{normProto}|{cfg.BaseUrl.TrimEnd('/')}|{normEmbUrl.TrimEnd('/')}");
-
-    return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
-}
-
 static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, JsonSerializerOptions jsonOpts, string repoRoot)
 {
-    var aiOpts = LoadAiOptionsFromEnv("live");
-    if (HasLiveCredentialGap(aiOpts, out var credReason))
+    var aiOpts = EvalConfigHelpers.LoadAiOptionsFromEnv("live");
+    if (EvalConfigHelpers.HasLiveCredentialGap(aiOpts, out var credReason))
     {
         Console.Error.WriteLine($"BLOCKED: {credReason} No fake live smoke generated.");
         return 2;
@@ -870,33 +991,8 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         : (aiOpts.MinEmbeddingSpacingMs > 0 ? aiOpts.MinEmbeddingSpacingMs : aiOpts.MinRequestSpacingMs);
     var maxRetries = int.TryParse(argsMap.GetValueOrDefault("max-retries"), out var mr) && mr >= 0 ? Math.Min(mr, 5) : 1;
 
-    // Enforce spacing cleanly once via ProviderThrottleGuard
-    var runnerClientOpts = new AiOptions
-    {
-        Provider = aiOpts.Provider,
-        ChatProtocol = aiOpts.ChatProtocol,
-        BaseUrl = aiOpts.BaseUrl,
-        ApiKey = aiOpts.ApiKey,
-        EmbeddingBaseUrl = aiOpts.EmbeddingBaseUrl,
-        EmbeddingApiKey = aiOpts.EmbeddingApiKey,
-        ChatModel = aiOpts.ChatModel,
-        EmbeddingModel = aiOpts.EmbeddingModel,
-        EmbeddingDimension = aiOpts.EmbeddingDimension,
-        AnthropicMaxTokens = aiOpts.AnthropicMaxTokens,
-        Mode = aiOpts.Mode,
-        TopK = aiOpts.TopK,
-        MinimumSimilarity = aiOpts.MinimumSimilarity,
-        TimeoutSeconds = aiOpts.TimeoutSeconds,
-        MaxResponseBytes = aiOpts.MaxResponseBytes,
-        MaxRetriesPerCall = aiOpts.MaxRetriesPerCall,
-        MinRequestSpacingMs = 0,
-        MinChatSpacingMs = 0,
-        MinEmbeddingSpacingMs = 0,
-        PromptVersion = aiOpts.PromptVersion,
-        DescriptorVersion = aiOpts.DescriptorVersion
-    };
-
-    using var http = new HttpClient();
+    var runnerClientOpts = EvalConfigHelpers.CreateRunnerClientOptions(aiOpts);
+    using var http = EvalConfigHelpers.CreateNoRedirectHttpClient();
     var client = new OpenAiProviderClient(http, Options.Create(runnerClientOpts), NullLogger<OpenAiProviderClient>.Instance);
     var throttle = new ProviderThrottleGuard(chatDelayMs, embedDelayMs, maxRetries);
     var ops = new List<object>();
@@ -912,7 +1008,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
 
     const string abstractSample = "[DỮ LIỆU GIẢ LẬP] Mô tả trừu tượng: người gửi mạo danh bộ phận hỗ trợ đơn hàng lỗi, thông báo hoàn tiền và yêu cầu nộp phí xác minh trước 500000 VND vào DEMO_ACCOUNT_SMOKE_01.";
 
-    // 1. Extract
     var (ext, extCalls, extRetries) = await throttle.ExecuteChatAsync(() => client.ExtractAsync(abstractSample, CancellationToken.None));
     totalChatCalls += extCalls; totalChatRetries += extRetries;
     totalPromptTokens += ext.PromptTokens ?? 0; totalCompletionTokens += ext.CompletionTokens ?? 0;
@@ -930,7 +1025,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         retries = extRetries
     });
 
-    // 2. Report Embedding
     var desc = DescriptorBuilder.BuildReportDescriptor(validatedExt);
     var (emb, embCalls, embRetries) = await throttle.ExecuteEmbedAsync(() => client.EmbedAsync(desc, CancellationToken.None));
     totalEmbedCalls += embCalls; totalEmbedRetries += embRetries;
@@ -948,7 +1042,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         retries = embRetries
     });
 
-    // 3. Assessment without Pattern Cards (baseline D_NO_CARDS / B)
     var (assessNoRag, noRagCalls, noRagRetries) = await throttle.ExecuteChatAsync(
         () => client.AssessAsync(new AssessmentAiInput(abstractSample, validatedExt, []), CancellationToken.None));
     totalChatCalls += noRagCalls; totalChatRetries += noRagRetries;
@@ -968,7 +1061,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         retries = noRagRetries
     });
 
-    // 4. Pattern Draft
     var srcId = Guid.NewGuid();
     var anaId = Guid.NewGuid();
     var (draft, draftCalls, draftRetries) = await throttle.ExecuteChatAsync(
@@ -988,7 +1080,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         retries = draftRetries
     });
 
-    // 5. Approval Pattern Embedding (spaced by embedDelayMs = 1000ms)
     var patDesc = DescriptorBuilder.BuildPatternDescriptor(draft.ProposedContent);
     var (patEmb, patEmbCalls, patEmbRetries) = await throttle.ExecuteEmbedAsync(() => client.EmbedAsync(patDesc, CancellationToken.None));
     totalEmbedCalls += patEmbCalls; totalEmbedRetries += patEmbRetries;
@@ -1006,7 +1097,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         retries = patEmbRetries
     });
 
-    // 6. Assessment WITH RAG Pattern Card
     var cardCtx = new RetrievedCardContext(Guid.NewGuid(), Guid.NewGuid(), "PAT-SMOKE", 1, 0.85, draft.ProposedContent);
     var (assessWithRag, ragCalls, ragRetries) = await throttle.ExecuteChatAsync(
         () => client.AssessAsync(new AssessmentAiInput(abstractSample, validatedExt, [cardCtx]), CancellationToken.None));
@@ -1032,8 +1122,8 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         : Path.Combine(repoRoot, "docs", "evidence", $"hybrid-live-smoke-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json");
     Directory.CreateDirectory(Path.GetDirectoryName(outFile)!);
 
-    var sanitizedChatUrl = SanitizeEndpointUrl(aiOpts.BaseUrl);
-    var sanitizedEmbUrl = SanitizeEndpointUrl(!string.IsNullOrWhiteSpace(aiOpts.EmbeddingBaseUrl) ? aiOpts.EmbeddingBaseUrl : aiOpts.BaseUrl);
+    var sanitizedChatUrl = EvalConfigHelpers.SanitizeEndpointUrl(aiOpts.BaseUrl);
+    var sanitizedEmbUrl = EvalConfigHelpers.SanitizeEndpointUrl(!string.IsNullOrWhiteSpace(aiOpts.EmbeddingBaseUrl) ? aiOpts.EmbeddingBaseUrl : aiOpts.BaseUrl);
 
     File.WriteAllText(outFile, JsonSerializer.Serialize(new
     {
@@ -1046,7 +1136,7 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
         configuredChatModel = aiOpts.ChatModel,
         configuredEmbeddingModel = aiOpts.EmbeddingModel,
         embeddingDimension = aiOpts.EmbeddingDimension,
-        modelIdentityUnverifiedViaGateway = !IsOfficialFirstPartyEndpoint(sanitizedChatUrl),
+        modelIdentityUnverifiedViaGateway = !EvalConfigHelpers.IsOfficialFirstPartyEndpoint(sanitizedChatUrl),
         throttling = new { chatDelayMs, embedDelayMs, maxRetries, timeoutSeconds = aiOpts.TimeoutSeconds },
         summary = new
         {
@@ -1065,106 +1155,6 @@ static async Task<int> RunLiveSmokeAsync(Dictionary<string, string> argsMap, Jso
 
     Console.WriteLine($"PASS_LIVE: Sanitized live smoke report written to {outFile}");
     return 0;
-}
-
-static AiOptions LoadAiOptionsFromEnv(string aiMode)
-{
-    var timeoutRaw = int.TryParse(Environment.GetEnvironmentVariable("AI__TimeoutSeconds"), out var t) ? t : 60;
-    var retriesRaw = int.TryParse(Environment.GetEnvironmentVariable("AI__MaxRetriesPerCall"), out var r) ? r : 1;
-    var anthropicMaxTokens = int.TryParse(Environment.GetEnvironmentVariable("AI__AnthropicMaxTokens"), out var mt) ? mt : 4096;
-    var minSpacing = int.TryParse(Environment.GetEnvironmentVariable("AI__MinRequestSpacingMs"), out var ms) ? ms : 0;
-    var minChatSpacing = int.TryParse(Environment.GetEnvironmentVariable("AI__MinChatSpacingMs"), out var mcs) ? mcs : 0;
-    var minEmbSpacing = int.TryParse(Environment.GetEnvironmentVariable("AI__MinEmbeddingSpacingMs"), out var mes) ? mes : 0;
-
-    return new AiOptions
-    {
-        Provider = Environment.GetEnvironmentVariable("AI__Provider") ?? "OpenAI",
-        ChatProtocol = Environment.GetEnvironmentVariable("AI__ChatProtocol") ?? "OpenAiChatCompletions",
-        BaseUrl = Environment.GetEnvironmentVariable("AI__BaseUrl") ?? "https://api.openai.com/v1",
-        ApiKey = Environment.GetEnvironmentVariable("AI__ApiKey") ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY") ?? string.Empty,
-        EmbeddingBaseUrl = Environment.GetEnvironmentVariable("AI__EmbeddingBaseUrl") ?? string.Empty,
-        EmbeddingApiKey = Environment.GetEnvironmentVariable("AI__EmbeddingApiKey") ?? string.Empty,
-        ChatModel = Environment.GetEnvironmentVariable("AI__ChatModel") ?? "gpt-4o-mini",
-        EmbeddingModel = Environment.GetEnvironmentVariable("AI__EmbeddingModel") ?? "text-embedding-3-small",
-        EmbeddingDimension = int.TryParse(Environment.GetEnvironmentVariable("AI__EmbeddingDimension"), out var dim) ? dim : 1536,
-        AnthropicMaxTokens = Math.Clamp(anthropicMaxTokens, 512, 8192),
-        Mode = aiMode,
-        TopK = int.TryParse(Environment.GetEnvironmentVariable("AI__TopK"), out var topK) ? topK : 5,
-        MinimumSimilarity = double.TryParse(Environment.GetEnvironmentVariable("AI__MinimumSimilarity"), NumberStyles.Float, CultureInfo.InvariantCulture, out var minSim) ? minSim : 0.65,
-        TimeoutSeconds = Math.Clamp(timeoutRaw, 5, 120),
-        MaxRetriesPerCall = Math.Clamp(retriesRaw, 0, 2),
-        MinRequestSpacingMs = Math.Clamp(minSpacing, 0, 15_000),
-        MinChatSpacingMs = Math.Clamp(minChatSpacing, 0, 15_000),
-        MinEmbeddingSpacingMs = Math.Clamp(minEmbSpacing, 0, 15_000),
-        PromptVersion = Environment.GetEnvironmentVariable("AI__PromptVersion") ?? "v4.1",
-        DescriptorVersion = Environment.GetEnvironmentVariable("AI__DescriptorVersion") ?? "desc-v1"
-    };
-}
-
-static bool HasLiveCredentialGap(AiOptions aiOpts, out string reason)
-{
-    if (string.IsNullOrWhiteSpace(aiOpts.ApiKey))
-    {
-        reason = "Requires AI__ApiKey when AI__Mode=live.";
-        return true;
-    }
-
-    if (!string.IsNullOrWhiteSpace(aiOpts.EmbeddingBaseUrl))
-    {
-        var sameOrigin = Uri.TryCreate(aiOpts.BaseUrl, UriKind.Absolute, out var chatUri) &&
-                         Uri.TryCreate(aiOpts.EmbeddingBaseUrl, UriKind.Absolute, out var embUri) &&
-                         string.Equals(chatUri.Scheme, embUri.Scheme, StringComparison.OrdinalIgnoreCase) &&
-                         string.Equals(chatUri.Host, embUri.Host, StringComparison.OrdinalIgnoreCase) &&
-                         chatUri.Port == embUri.Port;
-        if (!sameOrigin && string.IsNullOrWhiteSpace(aiOpts.EmbeddingApiKey))
-        {
-            reason = "Cross-origin AI__EmbeddingBaseUrl requires distinct AI__EmbeddingApiKey.";
-            return true;
-        }
-    }
-
-    reason = string.Empty;
-    return false;
-}
-
-static string SanitizeEndpointUrl(string url)
-{
-    if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri))
-    {
-        return (url ?? string.Empty).Trim();
-    }
-    var b = new UriBuilder(uri) { UserName = string.Empty, Password = string.Empty, Query = string.Empty, Fragment = string.Empty };
-    return b.Uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
-}
-
-static bool IsOfficialFirstPartyEndpoint(string url)
-{
-    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-    return string.Equals(uri.Host, "generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) ||
-           string.Equals(uri.Host, "api.openai.com", StringComparison.OrdinalIgnoreCase);
-}
-
-static void TryPopulateEnvFromDotEnv(string repoRoot)
-{
-    var envPath = Path.Combine(repoRoot, ".env");
-    if (!File.Exists(envPath)) return;
-    foreach (var rawLine in File.ReadAllLines(envPath))
-    {
-        var line = rawLine.Trim();
-        if (string.IsNullOrEmpty(line) || line.StartsWith('#')) continue;
-        var eq = line.IndexOf('=');
-        if (eq <= 0) continue;
-        var key = line[..eq].Trim();
-        var val = line[(eq + 1)..].Trim();
-        if ((val.StartsWith('"') && val.EndsWith('"')) || (val.StartsWith('\'') && val.EndsWith('\'')))
-        {
-            val = val.Length >= 2 ? val[1..^1] : string.Empty;
-        }
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
-        {
-            Environment.SetEnvironmentVariable(key, val);
-        }
-    }
 }
 
 static PricingRatesUsdPerMillion? TryLoadVerifiedPricingFromEnv()
@@ -1222,11 +1212,11 @@ static string RenderMarkdownSummary(
     sb.AppendLine($"- **Dataset:** `{datasetVariant}` (`{datasetHash}`) | **Split:** `{split}` | **AI Mode:** `{aiMode}`");
     sb.AppendLine("- **Methodology Note:** `Decided*` binary metrics (`TP/FP/TN/FN`) evaluate strictly over decided **non-ambiguous** samples (`DecidedNonAmbig = TP+FP+TN+FN`); ambiguous samples are tracked separately (`DecidedAmbig`, `AbstainAmbig`) and never counted in binary confusion. `insufficient_information` (abstain) and `failed` (error) are never treated as True Negatives. Embedding usage is marked `not_reported` when the provider omits usage fields.");
     sb.AppendLine();
-    sb.AppendLine("| Baseline | N (NonAmbig/Ambig) | Coverage (DecNonAmbig/DecAmbig) | Abstain | Error | TP/FP/TN/FN | Decided F1 | All-Sample Pess F1 | Decided FPR | Pat Recall@5 | Evid Pair F1 | Quote Grounded | Med/P95 (ms) | Embed Usage | Logical/HTTP (Retries) |");
-    sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    sb.AppendLine("| Baseline | N (NonAmbig/Ambig) | Coverage (DecNonAmbig/DecAmbig) | Abstain | Error | TP/FP/TN/FN | Decided F1 | All-Sample Pess F1 | Decided FPR | All-Benign FPR | Pat Recall@5 | Evid Pair F1 | Quote Grounded | Med/P95 (ms) | Embed Usage | Logical/HTTP (Retries) |");
+    sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     foreach (var (k, m) in metrics)
     {
-        sb.AppendLine($"| `{k}` | {m.TotalSamples} ({m.NonAmbiguousSamples}/{m.AmbiguousSamples}) | {m.CoverageRate} ({m.DecidedNonAmbiguousSamples}/{m.DecidedAmbiguousSamples}) | {m.AbstainRate} ({m.AbstainedCount}) | {m.ErrorRate} ({m.ErrorCount}) | {m.DecidedTruePositives}/{m.DecidedFalsePositives}/{m.DecidedTrueNegatives}/{m.DecidedFalseNegatives} | {m.DecidedF1} | {m.AllSamplePessimisticF1} | {m.DecidedFalsePositiveRate} | {m.PatternRecallAt5} | {m.EvidencePairF1} | {m.QuoteExistenceRate} | {m.MedianLatencyMs}/{m.P95LatencyMs} | {m.EmbeddingUsageStatus} | {m.TotalProviderCalls}/{m.ActualProviderHttpCalls} ({m.RetryCalls}) |");
+        sb.AppendLine($"| `{k}` | {m.TotalSamples} ({m.NonAmbiguousSamples}/{m.AmbiguousSamples}) | {m.CoverageRate} ({m.DecidedNonAmbiguousSamples}/{m.DecidedAmbiguousSamples}) | {m.AbstainRate} ({m.AbstainedCount}) | {m.ErrorRate} ({m.ErrorCount}) | {m.DecidedTruePositives}/{m.DecidedFalsePositives}/{m.DecidedTrueNegatives}/{m.DecidedFalseNegatives} | {m.DecidedF1} | {m.AllSamplePessimisticF1} | {m.DecidedFalsePositiveRate} | {m.AllSampleFalsePositiveRate} | {m.PatternRecallAt5} | {m.EvidencePairF1} | {m.QuoteExistenceRate} | {m.MedianLatencyMs}/{m.P95LatencyMs} | {m.EmbeddingUsageStatus} | {m.TotalProviderCalls}/{m.ActualProviderHttpCalls} ({m.RetryCalls}) |");
     }
     return sb.ToString();
 }
@@ -1255,145 +1245,3 @@ static string FindRepoRoot()
     }
     return Directory.GetCurrentDirectory();
 }
-
-internal sealed class QuotaExhaustedException(string message) : Exception(message);
-
-internal sealed class ProviderThrottleGuard(int chatDelayMs, int embedDelayMs, int maxRetries)
-{
-    private DateTimeOffset _lastChat = DateTimeOffset.MinValue;
-    private DateTimeOffset _lastEmbed = DateTimeOffset.MinValue;
-    private int _consecutive429s;
-
-    public Task<(T Result, int Calls, int Retries)> ExecuteChatAsync<T>(Func<Task<T>> action)
-        => ExecuteAsync(action, isChat: true);
-
-    public Task<(T Result, int Calls, int Retries)> ExecuteEmbedAsync<T>(Func<Task<T>> action)
-        => ExecuteAsync(action, isChat: false);
-
-    private async Task<(T Result, int Calls, int Retries)> ExecuteAsync<T>(Func<Task<T>> action, bool isChat)
-    {
-        var calls = 0;
-        var retries = 0;
-        var delayMs = isChat ? chatDelayMs : embedDelayMs;
-
-        for (var attempt = 0; attempt <= maxRetries; attempt++)
-        {
-            if (delayMs > 0)
-            {
-                var last = isChat ? _lastChat : _lastEmbed;
-                var elapsed = (DateTimeOffset.UtcNow - last).TotalMilliseconds;
-                if (elapsed < delayMs)
-                {
-                    await Task.Delay((int)Math.Ceiling(delayMs - elapsed));
-                }
-            }
-
-            calls++;
-            try
-            {
-                var res = await action();
-                if (isChat) _lastChat = DateTimeOffset.UtcNow;
-                else _lastEmbed = DateTimeOffset.UtcNow;
-                _consecutive429s = 0;
-                return (res, calls, retries);
-            }
-            catch (ApiProblemException ex) when (ex.ErrorCode is "AI_UPSTREAM_429" or "AI_UPSTREAM_503" or "AI_PROVIDER_TIMEOUT")
-            {
-                if (isChat) _lastChat = DateTimeOffset.UtcNow;
-                else _lastEmbed = DateTimeOffset.UtcNow;
-
-                var is429 = ex.ErrorCode == "AI_UPSTREAM_429";
-                if (is429) _consecutive429s++;
-
-                if (attempt < maxRetries)
-                {
-                    retries++;
-                    var backoffSec = Math.Min(30, (int)Math.Pow(2, attempt + 1) * 2); // 4s, 8s, 16s, 30s
-                    Console.Error.WriteLine($"[Throttle] {ex.ErrorCode} on {(isChat ? "chat" : "embed")} (attempt {attempt + 1}/{maxRetries + 1}); backing off {backoffSec}s...");
-                    await Task.Delay(TimeSpan.FromSeconds(backoffSec));
-                    continue;
-                }
-
-                if (is429 && _consecutive429s >= Math.Max(3, maxRetries + 1))
-                {
-                    throw new QuotaExhaustedException($"Persistent HTTP 429 ({_consecutive429s} consecutive rate/quota rejections); stopping cleanly with checkpoint.");
-                }
-
-                throw;
-            }
-        }
-
-        throw new InvalidOperationException("Unreachable retry loop exit.");
-    }
-}
-
-internal sealed record FrozenConfigSnapshot(
-    string Provider,
-    string BaseUrl,
-    string ChatModel,
-    string EmbeddingModel,
-    int EmbeddingDimension,
-    string PromptVersion,
-    string DescriptorVersion,
-    int TopK,
-    double MinimumSimilarity,
-    string ChatProtocol = "OpenAiChatCompletions",
-    string EmbeddingBaseUrl = "",
-    bool ModelIdentityUnverifiedViaGateway = false);
-
-internal sealed record CachedSupportReport(
-    ExtractionSchemaDto Extraction,
-    float[] Vector,
-    int? EmbeddingTokens);
-
-internal sealed record CachedSupportCard(
-    float[] Vector,
-    int? EmbeddingTokens);
-
-internal sealed class SetupCheckpointState
-{
-    public int SetupChatHttpCalls { get; set; }
-    public int SetupChatRetries { get; set; }
-    public int SetupEmbedHttpCalls { get; set; }
-    public int SetupEmbedRetries { get; set; }
-    public Dictionary<string, CachedSupportReport> SupportReports { get; set; } = new(StringComparer.Ordinal);
-    public Dictionary<string, CachedSupportCard> SupportCards { get; set; } = new(StringComparer.Ordinal);
-    public Dictionary<string, SharedPipelineStageResult> SharedPairedStages { get; set; } = new(StringComparer.Ordinal);
-}
-
-internal sealed record PersistedOutcomeRecord(
-    string Baseline,
-    string ReportId,
-    string PredictedRisk,
-    List<string> Top5Patterns,
-    int EmittedQuotes,
-    int GroundedQuotes,
-    long LatencyMs,
-    long? AssessmentOnlyLatencyMs,
-    int PromptTokens,
-    int CompletionTokens,
-    int EmbeddingTokens,
-    bool EmbeddingUsageReported,
-    int ProviderCalls,
-    int ActualProviderHttpCalls,
-    int RetryCalls,
-    bool Failed,
-    string? ErrorCode)
-{
-    public static PersistedOutcomeRecord FromOutcome(SingleEvalOutcome o) => new(
-        o.Baseline, o.Record.Id, o.PredictedRisk, o.Top5Patterns,
-        o.TotalQuotesEmitted, o.GroundedQuotesVerified, o.LatencyMs, o.AssessmentOnlyLatencyMs,
-        o.PromptTokens, o.CompletionTokens, o.EmbeddingTokens, o.EmbeddingUsageReported,
-        o.ProviderCalls, o.ActualProviderHttpCalls, o.RetryCalls, o.Failed, o.ErrorCode);
-}
-
-internal sealed record SharedPipelineStageResult(
-    ExtractionSchemaDto ValidatedExtraction,
-    float[] Embedding,
-    int EmittedQuotes,
-    int GroundedQuotes,
-    int PromptTokens,
-    int CompletionTokens,
-    int EmbeddingTokens,
-    bool EmbeddingUsageReported,
-    long StageLatencyMs);
