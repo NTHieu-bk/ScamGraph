@@ -63,7 +63,11 @@ services:
       - key: Features__DashboardEnabled
         value: "true"
       - key: Features__ImageInputEnabled
-        value: "false"
+        value: "true"
+      - key: Discovery__PatternCoverageThreshold
+        value: "0.75"
+      - key: Discovery__AlgorithmVersion
+        value: "complete-link-v2"
       - key: Demo__WorkspaceTtlHours
         value: "24"
       - key: Demo__GlobalDailyRequestLimit
