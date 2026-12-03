@@ -456,6 +456,22 @@ export function isAbortError(err: unknown): boolean {
 export function mapProtectError(err: unknown): MappedProtectError {
   if (err instanceof ApiClientError) {
     const { status, code, detail } = err.problem;
+    if (status === 413 || code === 'INPUT_IMAGE_TOO_LARGE') {
+      return {
+        status: 413,
+        code: code || 'INPUT_IMAGE_TOO_LARGE',
+        retryable: false,
+        message: detail || 'Ảnh tải lên vượt quá giới hạn 2 MB. Vui lòng chọn ảnh PNG/JPEG nhỏ hơn.',
+      };
+    }
+    if (status === 415 || code === 'UNSUPPORTED_IMAGE_TYPE') {
+      return {
+        status: 415,
+        code: code || 'UNSUPPORTED_IMAGE_TYPE',
+        retryable: false,
+        message: detail || 'Hệ thống chỉ hỗ trợ ảnh chụp định dạng PNG hoặc JPEG.',
+      };
+    }
     if (status === 422 || code === 'TEXT_TOO_LONG' || code === 'INVALID_INPUT') {
       return {
         status,
@@ -466,20 +482,42 @@ export function mapProtectError(err: unknown): MappedProtectError {
           `Nội dung kiểm tra không hợp lệ hoặc vượt quá ${MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự.`,
       };
     }
-    if (status === 429 || code === 'RATE_LIMIT' || code === 'DAILY_QUOTA_EXCEEDED') {
+    if (
+      code === 'GLOBAL_DAILY_REQUEST_BUDGET_EXCEEDED' ||
+      code === 'GLOBAL_DAILY_ATTEMPT_BUDGET_EXCEEDED' ||
+      code === 'DAILY_QUOTA_EXCEEDED'
+    ) {
+      return {
+        status,
+        code,
+        retryable: false,
+        message:
+          'Hệ thống demo công khai đã chạm hạn mức AI an toàn trong ngày UTC hôm nay. Vui lòng dùng tính năng Vụ việc mẫu (0 lượt AI) hoặc quay lại vào ngày mai.',
+      };
+    }
+    if (status === 429 || code === 'RATE_LIMIT') {
       return {
         status,
         code,
         retryable: true,
         message:
-          'Bạn đã gửi nhiều lượt kiểm tra liên tiếp. Vui lòng đợi một lát rồi thử lại.',
+          detail || 'Bạn đã gửi nhiều lượt kiểm tra liên tiếp. Vui lòng đợi một lát rồi thử lại.',
+      };
+    }
+    if (code === 'AI_PROVIDER_TIMEOUT') {
+      return {
+        status: 503,
+        code,
+        retryable: true,
+        message:
+          'Dịch vụ AI phản hồi quá thời gian cho phép. Hệ thống chưa kết luận rủi ro; bạn có thể bấm Thử lại sau giây lát.',
       };
     }
     if (
       status === 503 ||
       code === 'AI_UNAVAILABLE' ||
       code === 'AI_SCHEMA_INVALID' ||
-      code === 'AI_PROVIDER_TIMEOUT' ||
+      code === 'AI_INVALID_SCHEMA' ||
       code === 'CONCURRENCY_LIMIT'
     ) {
       return {

@@ -18,6 +18,10 @@ public sealed class AiOptions
     public string ApiKey { get; set; } = string.Empty;
     public string EmbeddingBaseUrl { get; set; } = string.Empty; // optional override; falls back to BaseUrl
     public string EmbeddingApiKey { get; set; } = string.Empty; // optional override; falls back to ApiKey
+    public string VisionProtocol { get; set; } = string.Empty; // optional override (OpenAiChatCompletions | AnthropicMessages)
+    public string VisionBaseUrl { get; set; } = string.Empty; // optional override; falls back to BaseUrl
+    public string VisionApiKey { get; set; } = string.Empty; // optional override; required if VisionBaseUrl is cross-origin
+    public string VisionModel { get; set; } = string.Empty; // optional override; falls back to ChatModel
     public string ChatModel { get; set; } = "gpt-4o-mini";
     public string EmbeddingModel { get; set; } = "text-embedding-3-small";
     public int EmbeddingDimension { get; set; } = 1536;

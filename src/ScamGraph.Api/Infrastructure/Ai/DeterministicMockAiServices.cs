@@ -13,7 +13,7 @@ namespace ScamGraph.Api.Infrastructure.Ai;
 /// in Testing/Development environments. Never permitted in Production readiness.
 /// </summary>
 public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
-    : IExtractionService, IEmbeddingService, IAssessmentService, IPatternDraftService
+    : IExtractionService, IEmbeddingService, IAssessmentService, IPatternDraftService, IImageExtractionService
 {
     private readonly AiOptions _opts = options.Value;
 
@@ -302,6 +302,29 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
 
     private static bool ContainsAny(string haystack, params string[] needles)
         => needles.Any(n => haystack.Contains(n, StringComparison.Ordinal));
+
+    public Func<byte[], string, Task<ImageExtractionAiResult>>? CustomImageHandlerForTesting { get; set; }
+
+    public Task<ImageExtractionAiResult> ExtractTextFromImageAsync(byte[] cleanImageBytes, string mimeType, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (CustomImageHandlerForTesting is not null)
+        {
+            return CustomImageHandlerForTesting(cleanImageBytes, mimeType);
+        }
+
+        const string defaultTranscript =
+            "[DỮ LIỆU GIẢ LẬP TRÍCH XUẤT TỪ ẢNH] " +
+            "Người gửi (Tổng đài hỗ trợ): Đơn hàng lỗi của bạn đủ điều kiện hoàn tiền 1.500.000đ. " +
+            "Vui lòng chuyển khoản phí xác minh tới DEMO_ACCOUNT_IMG_REFUND_01 hoặc truy cập cổng refund-img-check.invalid để nhận tiền.";
+
+        return Task.FromResult(new ImageExtractionAiResult(
+            new ImageExtractionAiPayload(defaultTranscript, false, false),
+            "mock-vision-v5",
+            180,
+            65,
+            18));
+    }
 
     private static void TryAddQuote(
         string originalText,

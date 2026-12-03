@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes, Link as RouterLink } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, Link as RouterLink, useLocation } from 'react-router-dom';
 import { Alert, Button, CssBaseline, Paper, Stack, ThemeProvider, Typography } from '@mui/material';
 import { operateTheme } from './theme';
 import { SessionProvider, useSession } from './context/SessionContext';
@@ -146,9 +147,26 @@ function OperationalRoutes() {
   );
 }
 
+function RouteTitleUpdater() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const titleByRoute: Record<string, string> = {
+      '/protect': 'ScamGraph Protect — Kiểm tra trước giao dịch',
+      '/workspace': 'Workspace — ScamGraph Fraud Intelligence',
+      '/discovery': 'Khám phá thủ đoạn mới — ScamGraph',
+      '/investigation': 'Không gian điều tra — ScamGraph',
+      '/patterns': 'Kho tri thức Pattern Card — ScamGraph',
+      '/report': 'Tiếp nhận báo cáo — ScamGraph',
+    };
+    document.title = titleByRoute[pathname] ?? 'ScamGraph — AI Fraud Intelligence & Protection';
+  }, [pathname]);
+  return null;
+}
+
 export function App() {
   return (
     <BrowserRouter>
+      <RouteTitleUpdater />
       <SessionProvider>
         <GuidedJourneyProvider>
           <Routes>

@@ -102,9 +102,26 @@ public interface IAssessmentService
     Task<AssessmentAiResult> AssessAsync(AssessmentAiInput input, CancellationToken ct);
 }
 
+public sealed record ImageExtractionAiPayload(
+    string ExtractedText,
+    bool Unreadable,
+    bool PartialRead);
+
+public sealed record ImageExtractionAiResult(
+    ImageExtractionAiPayload Payload,
+    string Model,
+    int? PromptTokens,
+    int? CompletionTokens,
+    long DurationMs);
+
 public interface IPatternDraftService
 {
     Task<PatternDraftAiResult> ProposeAsync(DraftAiInput input, CancellationToken ct);
+}
+
+public interface IImageExtractionService
+{
+    Task<ImageExtractionAiResult> ExtractTextFromImageAsync(byte[] cleanImageBytes, string mimeType, CancellationToken ct);
 }
 
 public static class DescriptorBuilder

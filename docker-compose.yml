@@ -39,6 +39,10 @@ services:
       AI__ApiKey: ${AI__ApiKey:-}
       AI__EmbeddingBaseUrl: ${AI__EmbeddingBaseUrl:-}
       AI__EmbeddingApiKey: ${AI__EmbeddingApiKey:-}
+      AI__VisionProtocol: ${AI__VisionProtocol:-}
+      AI__VisionBaseUrl: ${AI__VisionBaseUrl:-}
+      AI__VisionApiKey: ${AI__VisionApiKey:-}
+      AI__VisionModel: ${AI__VisionModel:-}
       AI__ChatModel: ${AI__ChatModel:-gemini-3.5-flash-lite}
       AI__EmbeddingModel: ${AI__EmbeddingModel:-gemini-embedding-001}
       AI__EmbeddingDimension: ${AI__EmbeddingDimension:-1536}
@@ -66,7 +70,7 @@ services:
       Features__ProtectEnabled: ${Features__ProtectEnabled:-true}
       Features__DiscoveryEnabled: ${Features__DiscoveryEnabled:-true}
       Features__DashboardEnabled: ${Features__DashboardEnabled:-true}
-      Features__ImageInputEnabled: ${Features__ImageInputEnabled:-false}
+      Features__ImageInputEnabled: ${Features__ImageInputEnabled:-true}
       Discovery__PatternCoverageThreshold: ${Discovery__PatternCoverageThreshold:-0.75}
       Discovery__AlgorithmVersion: ${Discovery__AlgorithmVersion:-complete-link-v2}
 

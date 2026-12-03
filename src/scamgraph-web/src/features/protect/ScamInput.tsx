@@ -8,6 +8,8 @@ import {
   Grid2 as Grid,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
@@ -15,36 +17,79 @@ import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import TextSnippetOutlinedIcon from '@mui/icons-material/TextSnippetOutlined';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import { ProtectShieldIllustration } from './ProtectShieldIllustration';
+import { ImageInput } from './ImageInput';
+import { ExtractedTextReview } from './ExtractedTextReview';
 import { MAX_PROTECT_TEXT_LENGTH, PROTECT_SCENARIOS } from './protectUtils';
 
+export type ProtectInputMode = 'text' | 'image';
+
 interface ScamInputProps {
+  inputMode?: ProtectInputMode;
+  imageEnabled?: boolean;
   text: string;
   consentChecked: boolean;
   validationError: string | null;
   submitting: boolean;
   disabled?: boolean;
+  selectedImageFile?: File | null;
+  imagePreviewUrl?: string | null;
+  imageConsentChecked?: boolean;
+  extractingImage?: boolean;
+  extractedText?: string | null;
+  extractedWarnings?: string[];
+  extractedTruncated?: boolean;
+  onModeChange?: (mode: ProtectInputMode) => void;
   onTextChange: (value: string) => void;
   onConsentChange: (checked: boolean) => void;
   onSelectScenario: (scenarioText: string) => void;
   onClear: () => void;
   onSubmit: (e: React.FormEvent) => void;
+  onSelectImageFile?: (file: File) => void;
+  onRemoveImageFile?: () => void;
+  onImageConsentChange?: (checked: boolean) => void;
+  onImageClientError?: (message: string) => void;
+  onExtractImageText?: () => void;
+  onChangeExtractedText?: (value: string) => void;
+  onResetExtractedReview?: () => void;
+  onSubmitExtractedText?: () => void;
 }
 
 export function ScamInput({
+  inputMode = 'text',
+  imageEnabled = false,
   text,
   consentChecked,
   validationError,
   submitting,
   disabled = false,
+  selectedImageFile = null,
+  imagePreviewUrl = null,
+  imageConsentChecked = false,
+  extractingImage = false,
+  extractedText = null,
+  extractedWarnings = [],
+  extractedTruncated = false,
+  onModeChange,
   onTextChange,
   onConsentChange,
   onSelectScenario,
   onClear,
   onSubmit,
+  onSelectImageFile,
+  onRemoveImageFile,
+  onImageConsentChange,
+  onImageClientError,
+  onExtractImageText,
+  onChangeExtractedText,
+  onResetExtractedReview,
+  onSubmitExtractedText,
 }: ScamInputProps) {
   const charCount = text.length;
   const overLimit = charCount > MAX_PROTECT_TEXT_LENGTH;
+  const effectiveMode: ProtectInputMode = imageEnabled ? inputMode : 'text';
 
   return (
     <Stack spacing={{ xs: 2.5, md: 3.5 }}>
@@ -70,16 +115,71 @@ export function ScamInput({
                 <Typography variant="h3" component="h2" color="text.primary">
                   Bạn nhận được tin nhắn đáng ngờ?
                 </Typography>
-                <Typography
-                  variant="caption"
-                  color={overLimit ? 'error.main' : 'text.secondary'}
-                  sx={{ fontWeight: 700 }}
-                >
-                  {charCount.toLocaleString('vi-VN')} / {MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')}
-                </Typography>
+                {effectiveMode === 'text' && (
+                  <Typography
+                    variant="caption"
+                    color={overLimit ? 'error.main' : 'text.secondary'}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    {charCount.toLocaleString('vi-VN')} / {MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')}
+                  </Typography>
+                )}
               </Stack>
 
-              <Box>
+              {imageEnabled && (
+                <Tabs
+                  value={effectiveMode}
+                  onChange={(_, val: ProtectInputMode) => onModeChange?.(val)}
+                  aria-label="Chọn cách nhập nội dung kiểm tra"
+                  sx={{ borderBottom: '1px solid #E5E7EB', minHeight: 40 }}
+                >
+                  <Tab
+                    value="text"
+                    icon={<TextSnippetOutlinedIcon fontSize="small" />}
+                    iconPosition="start"
+                    label="Văn bản"
+                    sx={{ minHeight: 40, textTransform: 'none', fontWeight: 700 }}
+                  />
+                  <Tab
+                    value="image"
+                    icon={<ImageOutlinedIcon fontSize="small" />}
+                    iconPosition="start"
+                    label="Hình ảnh"
+                    sx={{ minHeight: 40, textTransform: 'none', fontWeight: 700 }}
+                  />
+                </Tabs>
+              )}
+
+              {effectiveMode === 'image' ? (
+                extractedText !== null ? (
+                  <ExtractedTextReview
+                    text={extractedText}
+                    warnings={extractedWarnings}
+                    truncated={extractedTruncated}
+                    submitting={submitting}
+                    validationError={validationError}
+                    onChangeText={(val) => onChangeExtractedText?.(val)}
+                    onResetImage={() => onResetExtractedReview?.()}
+                    onAnalyzeReviewedText={() => onSubmitExtractedText?.()}
+                  />
+                ) : (
+                  <ImageInput
+                    selectedFile={selectedImageFile}
+                    previewUrl={imagePreviewUrl}
+                    syntheticConfirmed={imageConsentChecked}
+                    extracting={extractingImage}
+                    validationError={validationError}
+                    disabled={disabled}
+                    onSelectFile={(f) => onSelectImageFile?.(f)}
+                    onRemoveFile={() => onRemoveImageFile?.()}
+                    onConfirmChange={(c) => onImageConsentChange?.(c)}
+                    onClientError={(m) => onImageClientError?.(m)}
+                    onExtract={() => onExtractImageText?.()}
+                  />
+                )
+              ) : (
+                <>
+                  <Box>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
                   <Typography
                     component="label"
@@ -207,6 +307,8 @@ export function ScamInput({
                   ))}
                 </Stack>
               </Box>
+                </>
+              )}
             </Stack>
           </Paper>
         </Grid>

@@ -214,6 +214,9 @@ export function CandidateDetail({
               Chưa có thẻ tương thích khớp ngưỡng bao phủ ({detail.bestPatternSimilarity?.toFixed(2) ?? 'N/A'}).
             </Typography>
           )}
+          <Typography variant="caption" sx={{ display: 'block', color: '#64748B', mt: 0.75 }}>
+            Lưu ý: Cụm hành vi phản ánh độ tương đồng diễn biến từ báo cáo đã lọc; đây là hỗ trợ phân tích để chuyên viên kiểm chứng, không phải kết luận danh tính.
+          </Typography>
         </Box>
 
         {/* Link to created Draft Pattern Card */}

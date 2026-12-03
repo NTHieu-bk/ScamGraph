@@ -18,7 +18,7 @@ import {
   type MappedProtectError,
   type SafeProtectResult,
 } from '../features/protect/protectUtils';
-import { ScamInput } from '../features/protect/ScamInput';
+import { ScamInput, type ProtectInputMode } from '../features/protect/ScamInput';
 import { ProtectAnalyzingView } from '../features/protect/ProtectAnalyzingView';
 import { RiskResult } from '../features/protect/RiskResult';
 import { SafetyActionList } from '../features/protect/SafetyActionList';
@@ -61,6 +61,35 @@ export function ProtectPage() {
   const [result, setResult] = useState<SafeProtectResult | null>(null);
   const [isHistoricalResult, setIsHistoricalResult] = useState(false);
 
+  // M5 Image Intelligence state (memory/URL-safe, revoked on replace/unmount/reset)
+  const [inputMode, setInputMode] = useState<ProtectInputMode>('text');
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [imageConsentChecked, setImageConsentChecked] = useState(false);
+  const [extractingImage, setExtractingImage] = useState(false);
+  const [extractedText, setExtractedText] = useState<string | null>(null);
+  const [extractedWarnings, setExtractedWarnings] = useState<string[]>([]);
+  const [extractedTruncated, setExtractedTruncated] = useState(false);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const revokePreviewUrl = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setImagePreviewUrl(null);
+  }, []);
+
+  const clearImageWorkflowState = useCallback(() => {
+    revokePreviewUrl();
+    setSelectedImageFile(null);
+    setImageConsentChecked(false);
+    setExtractingImage(false);
+    setExtractedText(null);
+    setExtractedWarnings([]);
+    setExtractedTruncated(false);
+  }, [revokePreviewUrl]);
+
   const activeAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
   const resultHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -78,6 +107,8 @@ export function ProtectPage() {
   useEffect(() => {
     abortActiveRequest();
     setPhase('input');
+    setInputMode('text');
+    clearImageWorkflowState();
     setText('');
     setSubmittedDraftSnapshot('');
     setConsentChecked(false);
@@ -89,11 +120,14 @@ export function ProtectPage() {
     setDraftRedactedText(null);
     setActiveHistoryReportId(null);
     setIdempotencyKey(generateIdempotencyKey());
-  }, [sessionVersion, abortActiveRequest, setActiveHistoryReportId]);
+  }, [sessionVersion, abortActiveRequest, clearImageWorkflowState, setActiveHistoryReportId]);
 
   useEffect(() => {
-    return () => abortActiveRequest();
-  }, [abortActiveRequest]);
+    return () => {
+      abortActiveRequest();
+      revokePreviewUrl();
+    };
+  }, [abortActiveRequest, revokePreviewUrl]);
 
   // Consume Step 7 unseen eSIM variant text when triggered from Guided Journey (never auto-submits!)
   useEffect(() => {
@@ -372,6 +406,84 @@ export function ProtectPage() {
     setPhase('input');
   };
 
+  const handleSelectImageFile = (file: File) => {
+    abortActiveRequest();
+    revokePreviewUrl();
+    const objectUrl = URL.createObjectURL(file);
+    previewUrlRef.current = objectUrl;
+    setSelectedImageFile(file);
+    setImagePreviewUrl(objectUrl);
+    setExtractedText(null);
+    setExtractedWarnings([]);
+    setExtractedTruncated(false);
+    setValidationError(null);
+    setRequestError(null);
+  };
+
+  const handleRemoveImageFile = () => {
+    abortActiveRequest();
+    clearImageWorkflowState();
+    setValidationError(null);
+    setRequestError(null);
+  };
+
+  const handleExtractImageText = async () => {
+    if (!session || extractingImage || !selectedImageFile) return;
+    if (!imageConsentChecked) {
+      setValidationError('Vui lòng xác nhận ảnh chỉ chứa dữ liệu giả lập, không có OTP, mật khẩu hay thông tin tài chính thật.');
+      return;
+    }
+
+    abortActiveRequest();
+    const seq = requestSeqRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
+    setExtractingImage(true);
+    setValidationError(null);
+    setRequestError(null);
+    try {
+      const res = await apiClient.extractImageText(selectedImageFile, true, controller.signal);
+      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+      setExtractedText(res.extractedText);
+      setExtractedWarnings(res.warnings);
+      setExtractedTruncated(res.truncated);
+      setIdempotencyKey(generateIdempotencyKey());
+    } catch (err) {
+      if (isAbortError(err) || seq !== requestSeqRef.current) return;
+      setRequestError(mapProtectError(err));
+    } finally {
+      if (seq === requestSeqRef.current) {
+        setExtractingImage(false);
+      }
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
+    }
+  };
+
+  const handleSubmitExtractedText = async () => {
+    if (phase === 'analyzing' || !session || extractedText === null) return;
+    const trimmed = extractedText.trim();
+    if (!trimmed) {
+      setValidationError('Văn bản trích xuất không được để trống.');
+      return;
+    }
+    if (extractedText.length > MAX_PROTECT_TEXT_LENGTH) {
+      setValidationError(`Văn bản vượt quá ${MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn trước khi phân tích.`);
+      return;
+    }
+
+    setText(extractedText);
+    setConsentChecked(true);
+    await runAnalysisFlow({
+      targetReportId: null,
+      inputSnapshot: extractedText,
+      initialRedactedText: null,
+      historical: false,
+    });
+  };
+
   if (sessionLoading && !session) {
     return (
       <Stack spacing={2.5} sx={{ maxWidth: 760, mx: 'auto' }}>
@@ -455,11 +567,25 @@ export function ProtectPage() {
 
       {phase === 'input' && (
         <ScamInput
+          inputMode={inputMode}
+          imageEnabled={Boolean(session?.features?.imageInputEnabled)}
           text={text}
           consentChecked={consentChecked}
           validationError={validationError}
-          submitting={false}
+          submitting={extractingImage}
           disabled={!session}
+          selectedImageFile={selectedImageFile}
+          imagePreviewUrl={imagePreviewUrl}
+          imageConsentChecked={imageConsentChecked}
+          extractingImage={extractingImage}
+          extractedText={extractedText}
+          extractedWarnings={extractedWarnings}
+          extractedTruncated={extractedTruncated}
+          onModeChange={(nextMode) => {
+            setInputMode(nextMode);
+            setValidationError(null);
+            setRequestError(null);
+          }}
           onTextChange={handleTextChange}
           onConsentChange={(checked) => {
             setConsentChecked(checked);
@@ -468,6 +594,20 @@ export function ProtectPage() {
           onSelectScenario={handleSelectScenario}
           onClear={handleClear}
           onSubmit={handleSubmit}
+          onSelectImageFile={handleSelectImageFile}
+          onRemoveImageFile={handleRemoveImageFile}
+          onImageConsentChange={(checked) => {
+            setImageConsentChecked(checked);
+            setValidationError(null);
+          }}
+          onImageClientError={(msg) => setValidationError(msg)}
+          onExtractImageText={() => void handleExtractImageText()}
+          onChangeExtractedText={(val) => {
+            setExtractedText(val);
+            setValidationError(null);
+          }}
+          onResetExtractedReview={handleRemoveImageFile}
+          onSubmitExtractedText={() => void handleSubmitExtractedText()}
         />
       )}
 

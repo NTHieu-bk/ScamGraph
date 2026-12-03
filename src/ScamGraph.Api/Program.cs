@@ -7,6 +7,7 @@ using ScamGraph.Api.Contracts;
 using ScamGraph.Api.Features.Dashboard;
 using ScamGraph.Api.Features.Discovery;
 using ScamGraph.Api.Features.Evidence;
+using ScamGraph.Api.Features.Inputs;
 using ScamGraph.Api.Features.Patterns;
 using ScamGraph.Api.Features.Reports;
 using ScamGraph.Api.Features.Workspaces;
@@ -113,8 +114,11 @@ builder.Services.AddScoped<IAssessmentService>(sp =>
     UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
 builder.Services.AddScoped<IPatternDraftService>(sp =>
     UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
+builder.Services.AddScoped<IImageExtractionService>(sp =>
+    UseMockAi(sp) ? sp.GetRequiredService<DeterministicMockAiServices>() : sp.GetRequiredService<OpenAiProviderClient>());
 
 builder.Services.AddSingleton<RedactionAndEntityService>();
+builder.Services.AddSingleton<InputValidationService>();
 builder.Services.AddSingleton<QuotaAndConcurrencyGuard>();
 builder.Services.AddScoped<WorkspaceSessionContext>();
 builder.Services.AddScoped<VectorSearchService>();
@@ -128,6 +132,7 @@ builder.Services.AddSingleton<ReportClusteringService>();
 builder.Services.AddScoped<EmergingPatternService>();
 builder.Services.AddScoped<DiscoveryReviewService>();
 builder.Services.AddScoped<DashboardQueryService>();
+builder.Services.AddScoped<ImageInputService>();
 
 var app = builder.Build();
 
@@ -323,6 +328,18 @@ v1.MapPost("/discovery/candidates/{id:guid}/create-draft", async (Guid id, Creat
 // Fraud Intelligence Workspace Dashboard (M4, Analyst-only + Features:DashboardEnabled, 0 LLM calls)
 v1.MapGet("/dashboard/overview", async (int? days, DashboardQueryService svc, CancellationToken ct) =>
     Results.Ok(await svc.GetOverviewAsync(days, ct)));
+
+// Optional Multimodal Image Text Extraction (M5: endpoint-specific 2 MiB + 64 KiB cap; keeps global 64 KB cap intact)
+v1.MapPost("/inputs/image/extract", async (HttpContext http, ImageInputService svc, CancellationToken ct) =>
+    {
+        var maxBodyFeature = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (maxBodyFeature is { IsReadOnly: false })
+        {
+            maxBodyFeature.MaxRequestBodySize = InputValidationService.MaxRequestBodyBytes;
+        }
+        return Results.Ok(await svc.ExtractFromMultipartAsync(http, ct));
+    })
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(InputValidationService.MaxRequestBodyBytes));
 
 // SPA fallback for React Router routes (/report, /investigation, /patterns, /discovery, /workspace)
 app.MapFallbackToFile("index.html");

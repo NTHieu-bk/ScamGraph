@@ -1,0 +1,14 @@
+{
+  "smoke": "M5 Official Gemini Vision Compatibility Check",
+  "executedAtUtc": "2026-12-03T11:28:15Z",
+  "provider": "Google Gemini (OpenAI-compat)",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "visionModel": "gemini-3.5-flash-lite",
+  "fixture": "tests/fixtures/synthetic_chat_scam.png",
+  "httpStatus": 200,
+  "unreadable": false,
+  "partialRead": false,
+  "verbatimSyntheticNoticePreserved": true,
+  "verbatimDemoTokenPreserved": true,
+  "status": "PASS_LIVE"
+}
