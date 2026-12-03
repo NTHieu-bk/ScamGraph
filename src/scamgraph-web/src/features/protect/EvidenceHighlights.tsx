@@ -2,6 +2,7 @@ import { Alert, Box, Paper, Stack, Typography } from '@mui/material';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   deriveProtectOutcome,
   isIndicatorFromImage,
@@ -22,7 +23,13 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
   }
 
   const provenance = parseSourceProvenance(result.sourceTextRedacted);
-  const includesImage = provenance.origin === 'image_extracted' || provenance.origin === 'combined';
+  const includesImage =
+    provenance.origin === 'image_extracted' ||
+    provenance.origin === 'combined' ||
+    result.assessment.inputModality === 'image_only' ||
+    result.assessment.inputModality === 'text_and_image';
+  const visualObservations = result.assessment.visualObservations ?? [];
+  const imagePartialRead = Boolean(result.assessment.imagePartialRead);
 
   const grounded = result.assessment.matchedIndicators.filter(
     (ind) => ind.groundedInSource && ind.quote.trim().length > 0
@@ -37,6 +44,7 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
 
   const showBehavioralSection =
     behavioralIndicators.length > 0 ||
+    visualObservations.length > 0 ||
     tier === 'suspicious' ||
     tier === 'insufficient_information';
 
@@ -71,9 +79,12 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
               >
                 <ImageOutlinedIcon fontSize="small" sx={{ color: '#6D28D9', mt: 0.15, flexShrink: 0 }} />
                 <Typography variant="caption" sx={{ color: '#4C1D95', lineHeight: 1.5 }}>
-                  {provenance.origin === 'combined'
-                    ? 'Phân tích kết hợp ngữ cảnh bạn nhập và nội dung AI đọc được từ ảnh chụp màn hình. Độ chính xác phụ thuộc chất lượng ảnh; vui lòng tự đối chiếu lại với ảnh gốc.'
-                    : 'Bằng chứng bên dưới được trích từ nội dung AI tự động đọc từ ảnh chụp màn hình. Độ chính xác phụ thuộc chất lượng ảnh; vui lòng tự đối chiếu lại với ảnh gốc.'}
+                  {provenance.origin === 'combined' || result.assessment.inputModality === 'text_and_image'
+                    ? 'AI phân tích trực tiếp ngữ cảnh bạn nhập cùng hình ảnh chụp màn hình. Văn bản đọc từ ảnh là do AI trích xuất (chưa qua người dùng xác nhận); vui lòng tự đối chiếu lại với ảnh gốc.'
+                    : 'Bằng chứng bên dưới được AI phân tích trực tiếp từ hình ảnh chụp màn hình (văn bản đọc từ ảnh chưa qua người dùng xác nhận). Độ chính xác phụ thuộc chất lượng ảnh; vui lòng tự đối chiếu lại với ảnh gốc.'}
+                  {imagePartialRead
+                    ? ' Lưu ý: Một phần văn bản trong ảnh bị mờ hoặc bị cắt khuất.'
+                    : ''}
                 </Typography>
               </Stack>
             )}
@@ -109,8 +120,8 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
                       </Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                         {fromImage
-                          ? 'Cụm từ hành vi được AI đọc từ ảnh chụp màn hình (hãy đối chiếu lại với ảnh gốc).'
-                          : 'Cụm từ hành vi được trích nguyên văn từ nội dung bạn gửi.'}
+                          ? 'Cụm từ hành vi được AI đọc từ văn bản trong ảnh (chưa qua người dùng xác nhận; hãy đối chiếu với ảnh gốc).'
+                          : 'Cụm từ hành vi được trích nguyên văn từ nội dung bạn nhập.'}
                       </Typography>
                     </Box>
                   );
@@ -136,6 +147,35 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
                   </Typography>
                 )}
               </Stack>
+            )}
+
+            {visualObservations.length > 0 && (
+              <Box
+                data-testid="visual-observations-box"
+                sx={{
+                  p: 1.6,
+                  borderRadius: '14px',
+                  bgcolor: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                }}
+              >
+                <Stack direction="row" spacing={0.85} alignItems="center" sx={{ mb: 0.5 }}>
+                  <VisibilityOutlinedIcon fontSize="small" sx={{ color: '#475569' }} />
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155' }}>
+                    Quan sát trực quan từ ảnh
+                  </Typography>
+                </Stack>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                  Nhận xét mô tả hình ảnh từ AI — không phải trích dẫn văn bản và không dùng để xác thực logo hay danh tính thương hiệu.
+                </Typography>
+                <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.25 }}>
+                  {visualObservations.map((obs, idx) => (
+                    <Typography key={idx} component="li" variant="body2" color="text.secondary">
+                      {obs}
+                    </Typography>
+                  ))}
+                </Stack>
+              </Box>
             )}
           </Stack>
         </Paper>

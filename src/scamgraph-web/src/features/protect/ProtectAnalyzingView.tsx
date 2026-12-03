@@ -9,8 +9,9 @@ interface ProtectAnalyzingViewProps {
 }
 
 const STAGE_COPY: Record<ProtectAnalyzingStage, string> = {
+  multimodal_analyzing: 'Đang phân tích hình ảnh, nội dung và đối chiếu kho tri thức...',
   reading_image: 'Đang đọc nội dung ảnh...',
-  checking_indicators: 'Đang kiểm tra dấu hiệu đáng ngờ...',
+  checking_indicators: 'Đang kiểm tra dấu hiệu đáng ngờ và đối chiếu kho tri thức...',
   matching_knowledge: 'Đang đối chiếu với tri thức chống lừa đảo...',
   loading_history: 'Đang tải lại kết quả kiểm tra...',
 };

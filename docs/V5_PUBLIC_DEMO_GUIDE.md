@@ -22,8 +22,8 @@
 1. Tại **`https://scamgraph-v5.onrender.com/protect`**, sử dụng trực tiếp khung nhập thống nhất hỗ trợ cả **chỉ văn bản**, **chỉ ảnh chụp màn hình**, hoặc **kết hợp câu hỏi/ngữ cảnh + ảnh**:
    - Nhập hoặc dán tin nhắn (hoặc chọn nhanh một tình huống mẫu có sẵn).
    - Để gửi ảnh: bấm biểu tượng kẹp giấy ở góc dưới bên trái khung nhập, kéo-thả ảnh vào khung nhập, hoặc dán ảnh trực tiếp bằng `Ctrl+V` (`1` ảnh `PNG`/`JPEG` tĩnh `≤ 2 MiB`, tự động xóa EXIF trong RAM và không lưu ảnh gốc).
-2. Tích xác nhận sử dụng dữ liệu giả lập (đồng ý để AI đọc ảnh và phân tích nếu có ảnh đính kèm), sau đó bấm một nút duy nhất **`Kiểm tra với AI`**.
-3. Đọc kết quả phân tích trực quan (**`Khoan chuyển tiền!`** / **`Cần kiểm tra thêm`** / **`Chưa thấy dấu hiệu rõ ràng`**), xem hướng dẫn **Bạn nên làm gì ngay?** và **Vì sao AI cảnh báo?** (nêu rõ bằng chứng được trích từ văn bản bạn nhập hay nội dung AI đọc từ ảnh).
+2. Tích xác nhận chỉ sử dụng dữ liệu giả lập và đồng ý gửi văn bản/ảnh (đã xóa EXIF) trực tiếp tới nhà cung cấp AI bên ngoài để phân tích, sau đó bấm một nút duy nhất **`Kiểm tra với AI`**.
+3. Đọc kết quả phân tích trực quan (**`Khoan chuyển tiền!`** / **`Cần kiểm tra thêm`** / **`Chưa thấy dấu hiệu rõ ràng`**), xem hướng dẫn **Bạn nên làm gì ngay?** và **Vì sao AI cảnh báo?** (tách biệt rõ trích dẫn từ văn bản bạn nhập, văn bản AI đọc từ ảnh và **Quan sát trực quan từ ảnh**).
 4. Mở nút **Demo** trên thanh trên cùng để chuyển sang **`Không gian chuyên viên (Demo)`**, xem đồ thị chứng cứ (`/investigation`) hoặc **`Đặt lại`** để thử một phiên độc lập mới.
 
 ---

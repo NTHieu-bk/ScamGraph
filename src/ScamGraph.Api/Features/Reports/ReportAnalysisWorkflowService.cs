@@ -1,9 +1,13 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Pgvector;
 using ScamGraph.Api.Contracts;
+using ScamGraph.Api.Features.Inputs;
 using ScamGraph.Api.Infrastructure.Ai;
 using ScamGraph.Api.Infrastructure.Configuration;
 using ScamGraph.Api.Infrastructure.Persistence;
@@ -20,10 +24,15 @@ public sealed class ReportAnalysisWorkflowService(
     IEmbeddingService embeddingService,
     IAssessmentService assessmentService,
     VectorSearchService vectorSearch,
+    InputValidationService inputValidation,
     IOptions<DemoOptions> demoOptions,
     IOptions<AiOptions> aiOptions,
-    IOptions<SecurityOptions> securityOptions)
+    IOptions<SecurityOptions> securityOptions,
+    IOptions<FeatureFlagsOptions> featureFlagsOptions)
 {
+    public const string UserContextMarker = "[NGỮ CẢNH NGƯỜI DÙNG]";
+    public const string ImageContentMarker = "[NỘI DUNG AI ĐỌC TỪ ẢNH]";
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -33,6 +42,7 @@ public sealed class ReportAnalysisWorkflowService(
     private readonly DemoOptions _demoOpts = demoOptions.Value;
     private readonly AiOptions _aiOpts = aiOptions.Value;
     private readonly SecurityOptions _secOpts = securityOptions.Value;
+    private readonly FeatureFlagsOptions _features = featureFlagsOptions.Value;
 
     public async Task<(SubmitReportResponse Response, bool CreatedNew)> SubmitReportAsync(
         SubmitReportRequest request,
@@ -151,6 +161,599 @@ public sealed class ReportAnalysisWorkflowService(
             report.SourceTextRedacted,
             redaction.PlaceholderCounts,
             report.CreatedAt), true);
+    }
+
+    public async Task<object> SubmitAndAnalyzeMultimodalAsync(HttpContext http, CancellationToken ct)
+    {
+        if (!_features.ProtectEnabled)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status404NotFound,
+                "FEATURE_DISABLED",
+                "Tính năng ScamGraph Protect chưa được bật",
+                "Tính năng kiểm tra trước giao dịch hiện đang tắt theo cấu hình hệ thống.");
+        }
+
+        sessionContext.EnsureAuthenticated();
+        var workspaceId = sessionContext.WorkspaceId;
+        var reporterSubjectId = sessionContext.ReporterSubjectId;
+        var initialGeneration = sessionContext.WorkspaceGeneration;
+
+        var idempotencyKeyHeader = http.Request.Headers["Idempotency-Key"].FirstOrDefault();
+        var idempotencyKey = string.IsNullOrWhiteSpace(idempotencyKeyHeader)
+            ? Guid.NewGuid().ToString("N")
+            : idempotencyKeyHeader.Trim();
+
+        if (idempotencyKey.Length > 128)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                "INVALID_IDEMPOTENCY_KEY",
+                "Idempotency-Key quá dài",
+                "Idempotency-Key không được vượt quá 128 ký tự.");
+        }
+
+        if (!http.Request.HasFormContentType)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status415UnsupportedMediaType,
+                "UNSUPPORTED_MEDIA_TYPE",
+                "Yêu cầu phải dùng multipart/form-data",
+                "Vui lòng gửi nội dung kiểm tra qua biểu mẫu multipart/form-data.");
+        }
+
+        var maxReportLen = Math.Max(500, _demoOpts.MaxReportLength);
+        var formOpts = new FormOptions
+        {
+            MultipartBodyLengthLimit = InputValidationService.MaxRequestBodyBytes,
+            ValueCountLimit = 8,
+            KeyLengthLimit = 64,
+            ValueLengthLimit = Math.Max(16_384, maxReportLen * 4),
+            MemoryBufferThreshold = InputValidationService.MaxRequestBodyBytes
+        };
+
+        IFormCollection form;
+        try
+        {
+            form = await http.Request.ReadFormAsync(formOpts, ct);
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("length limit", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status413PayloadTooLarge,
+                "INPUT_IMAGE_TOO_LARGE",
+                "Kích thước dữ liệu tải lên vượt giới hạn 2 MB",
+                "Dung lượng tệp ảnh tối đa cho phép là 2 MB (PNG hoặc JPEG).");
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status413PayloadTooLarge,
+                "INPUT_IMAGE_TOO_LARGE",
+                "Kích thước dữ liệu tải lên vượt giới hạn 2 MB",
+                "Dung lượng tệp ảnh tối đa cho phép là 2 MB (PNG hoặc JPEG).");
+        }
+        catch (InvalidDataException)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status400BadRequest,
+                "INVALID_MULTIPART_REQUEST",
+                "Dữ liệu gửi lên không hợp lệ",
+                "Biểu mẫu multipart bị lỗi hoặc vượt quá số trường cho phép.");
+        }
+
+        // Strictly reject any external image URL parameters (no remote URL fetching)
+        if (form.Keys.Any(k => k.Contains("url", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                "REMOTE_IMAGE_URL_FORBIDDEN",
+                "Không hỗ trợ nạp ảnh qua URL bên ngoài",
+                "Vì an toàn hệ thống, vui lòng tải trực tiếp tệp ảnh PNG hoặc JPEG giả lập từ thiết bị.");
+        }
+
+        var syntheticConfirmed = form["syntheticConfirmed"].FirstOrDefault();
+        if (!string.Equals(syntheticConfirmed, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                "SYNTHETIC_CONFIRMATION_REQUIRED",
+                "Chưa xác nhận chỉ sử dụng dữ liệu giả lập",
+                "Vui lòng tích xác nhận dữ liệu chỉ mang tính giả lập (không chứa OTP, mật khẩu hay số thẻ thật) và đồng ý gửi nhà cung cấp AI phân tích.");
+        }
+
+        var rawText = form["text"].FirstOrDefault() ?? string.Empty;
+        var hasUserText = !string.IsNullOrWhiteSpace(rawText);
+
+        if (form.Files.Count > 1)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                "EXACTLY_ONE_IMAGE_REQUIRED",
+                "Chỉ hỗ trợ tối đa một ảnh mỗi lượt",
+                "Mỗi lượt kiểm tra chỉ cho phép đính kèm duy nhất 1 tệp ảnh PNG hoặc JPEG.");
+        }
+
+        IFormFile? imageFile = form.Files.Count == 1 ? form.Files[0] : null;
+        if (imageFile is not null)
+        {
+            if (!_features.ImageInputEnabled)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status404NotFound,
+                    "FEATURE_DISABLED",
+                    "Tính năng phân tích ảnh chưa được bật",
+                    "Tính năng gửi ảnh chụp màn hình hiện đang tắt theo cấu hình hệ thống.");
+            }
+
+            if (!string.Equals(imageFile.Name, "image", StringComparison.Ordinal))
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    "INVALID_IMAGE_FIELD",
+                    "Tên trường tệp ảnh không hợp lệ",
+                    "Tệp ảnh phải được gửi dưới trường 'image'.");
+            }
+
+            if (imageFile.Length <= 0)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    "INVALID_IMAGE",
+                    "Tệp ảnh rỗng",
+                    "Vui lòng chọn một ảnh PNG hoặc JPEG hợp lệ.");
+            }
+
+            if (imageFile.Length > InputValidationService.MaxImageFileBytes)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status413PayloadTooLarge,
+                    "INPUT_IMAGE_TOO_LARGE",
+                    "Ảnh vượt quá giới hạn 2 MB",
+                    "Vui lòng chọn ảnh có dung lượng tối đa 2 MB.");
+            }
+
+            var ext = Path.GetExtension(imageFile.FileName ?? string.Empty).ToLowerInvariant();
+            if (!string.IsNullOrEmpty(ext) && ext is not (".png" or ".jpg" or ".jpeg"))
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status415UnsupportedMediaType,
+                    "UNSUPPORTED_IMAGE_TYPE",
+                    "Định dạng ảnh không được hỗ trợ",
+                    "Chỉ chấp nhận tệp ảnh .png, .jpg hoặc .jpeg.");
+            }
+        }
+
+        if (!hasUserText && imageFile is null)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                "EMPTY_REPORT",
+                "Thiếu nội dung kiểm tra",
+                "Vui lòng nhập nội dung tin nhắn hoặc đính kèm ảnh chụp màn hình cần kiểm tra.");
+        }
+
+        // Prevent concurrent duplicate submits with the same Idempotency-Key before any AI spend or DB insert
+        using var singleFlight = quotaGuard.AcquireProtectSubmitSingleFlight(workspaceId, reporterSubjectId, idempotencyKey);
+
+        var existingReport = await db.Reports.AsNoTracking()
+            .FirstOrDefaultAsync(r =>
+                r.WorkspaceId == workspaceId &&
+                r.ReporterSubjectId == reporterSubjectId &&
+                r.IdempotencyKey == idempotencyKey, ct);
+
+        if (existingReport is not null)
+        {
+            if (existingReport.Status == DomainStates.Report.Analyzed)
+            {
+                return await GetReportDetailAsync(existingReport.Id, ct);
+            }
+
+            return await AnalyzeReportAsync(existingReport.Id, ct);
+        }
+
+        // Text-only path: reuse standard SubmitReportAsync + AnalyzeReportAsync identically
+        if (imageFile is null)
+        {
+            var (created, _) = await SubmitReportAsync(new SubmitReportRequest(rawText), idempotencyKey, ct);
+            return await AnalyzeReportAsync(created.ReportId, ct);
+        }
+
+        // Validate & redact user-provided text BEFORE image decode or external AI spend
+        RedactionResult? userRedaction = null;
+        if (hasUserText)
+        {
+            userRedaction = redactionService.ValidateAndRedact(rawText, maxReportLen);
+            if (userRedaction.IsRejectedSensitive)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    userRedaction.RejectionCode ?? "INVALID_REPORT_INPUT",
+                    "Nội dung văn bản không hợp lệ hoặc chứa dữ liệu nhạy cảm",
+                    userRedaction.RejectionMessage ?? "Vui lòng kiểm tra lại nội dung trước khi gửi.");
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var dailyCount = await db.Reports.CountAsync(
+            r => r.WorkspaceId == workspaceId && r.CreatedAt >= now.AddHours(-24),
+            ct);
+        if (dailyCount >= _demoOpts.MaxReportsPerDay)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status429TooManyRequests,
+                "WORKSPACE_DAILY_REPORT_LIMIT",
+                "Đạt giới hạn báo cáo trong ngày",
+                $"Workspace demo chỉ cho phép tối đa {_demoOpts.MaxReportsPerDay} báo cáo trong 24 giờ.");
+        }
+
+        var rawBytes = new byte[imageFile.Length];
+        byte[]? cleanBytesToZero = null;
+        var swTotal = Stopwatch.StartNew();
+
+        try
+        {
+            await using (var readStream = imageFile.OpenReadStream())
+            {
+                var totalRead = 0;
+                while (totalRead < rawBytes.Length)
+                {
+                    var read = await readStream.ReadAsync(rawBytes.AsMemory(totalRead), ct);
+                    if (read == 0) break;
+                    totalRead += read;
+                }
+                if (totalRead != rawBytes.Length)
+                {
+                    rawBytes = rawBytes[..totalRead];
+                }
+            }
+
+            // Decode, verify complete pixel payload, dimensions, magic bytes & strip EXIF/XMP/ICC in bounded RAM BEFORE AI quota spend
+            var clean = await inputValidation.ValidateAndStripMetadataAsync(rawBytes, imageFile.ContentType, ct);
+            cleanBytesToZero = clean.CleanBytes;
+
+            await quotaGuard.CheckAndReserveBillableOperationAsync(db, workspaceId, ct);
+            using var slot = await quotaGuard.AcquireInferenceSlotAsync(ct);
+
+            // Step 1: Native Multimodal Chat Structured Extraction (single Chat API call with sanitized image + redacted user text; NO separate Vision OCR call)
+            var multimodalInput = new MultimodalExtractionInput(
+                userRedaction?.RedactedText,
+                new MultimodalImageAttachment(clean.CleanBytes, clean.MimeType, clean.Width, clean.Height));
+
+            ExtractionAiResult extractionRaw;
+            try
+            {
+                extractionRaw = await extractionService.ExtractMultimodalAsync(multimodalInput, ct);
+            }
+            finally
+            {
+                // Wipe raw clean image bytes from RAM immediately after extraction call finishes
+                Array.Clear(clean.CleanBytes);
+                cleanBytesToZero = null;
+            }
+
+            // Verify workspace generation immediately after external AI call (prevent stale work across reset)
+            var liveWs = await db.Workspaces.AsNoTracking()
+                .FirstOrDefaultAsync(w => w.Id == workspaceId, ct);
+            if (liveWs is null ||
+                liveWs.Status != DomainStates.Workspace.Active ||
+                liveWs.Generation != initialGeneration)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status409Conflict,
+                    "WORKSPACE_GENERATION_CHANGED",
+                    "Workspace đã được đặt lại trong khi đang phân tích",
+                    "Kết quả từ thế hệ workspace cũ đã bị hủy để đảm bảo cách ly dữ liệu.");
+            }
+
+            var normalizedObservedImageText = Regex.Replace(
+                (extractionRaw.Payload.ObservedImageText ?? string.Empty)
+                    .Normalize(NormalizationForm.FormKC)
+                    .Replace("\r\n", "\n")
+                    .Replace('\r', '\n')
+                    .Trim(),
+                @"\n{3,}",
+                "\n\n");
+
+            if (extractionRaw.Payload.ImageUnreadable == true || string.IsNullOrWhiteSpace(normalizedObservedImageText))
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    "IMAGE_UNREADABLE",
+                    "Không thể đọc nội dung chữ trong ảnh",
+                    "Ảnh mờ, trống hoặc không có văn bản rõ ràng. Vui lòng chọn ảnh chụp rõ nét hơn hoặc nhập văn bản trực tiếp.");
+            }
+
+            // Reject prohibited OTP / PIN / password / payment card PAN across full observed image text BEFORE length cap or persistence
+            var imageRedaction = redactionService.ValidateAndRedact(normalizedObservedImageText, int.MaxValue);
+            if (imageRedaction.IsRejectedSensitive)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    imageRedaction.RejectionCode ?? "SENSITIVE_SECRET_DETECTED",
+                    "Phát hiện dữ liệu nhạy cảm trong nội dung ảnh",
+                    imageRedaction.RejectionMessage ?? "Ảnh chứa nội dung giống OTP, mật khẩu hoặc số thẻ thanh toán. Vui lòng chỉ sử dụng ảnh giả lập ẩn danh.");
+            }
+
+            var inputModality = userRedaction is not null ? "text_and_image" : "image_only";
+            var canonicalRedactedText = userRedaction is not null
+                ? $"{UserContextMarker}\n{userRedaction.RedactedText}\n\n{ImageContentMarker}\n{imageRedaction.RedactedText}"
+                : $"{ImageContentMarker}\n{imageRedaction.RedactedText}";
+
+            if (canonicalRedactedText.Length > maxReportLen)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    "TEXT_TOO_LONG",
+                    "Nội dung kết hợp vượt giới hạn độ dài",
+                    $"Tổng độ dài mô tả và văn bản đọc từ ảnh ({canonicalRedactedText.Length:N0} ký tự) vượt giới hạn {maxReportLen:N0} ký tự. Vui lòng cắt gọn ảnh hoặc rút ngắn ghi chú để tránh mất thông tin quan trọng.");
+            }
+
+            var mergedPlaceholders = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (userRedaction is not null)
+            {
+                foreach (var kv in userRedaction.PlaceholderCounts)
+                {
+                    mergedPlaceholders[kv.Key] = mergedPlaceholders.GetValueOrDefault(kv.Key) + kv.Value;
+                }
+            }
+            foreach (var kv in imageRedaction.PlaceholderCounts)
+            {
+                mergedPlaceholders[kv.Key] = mergedPlaceholders.GetValueOrDefault(kv.Key) + kv.Value;
+            }
+
+            // Step 2: Strict Grounding Validation & Multimodal Provenance Separation (NEVER equate visualObservations with textual quotes!)
+            var validatedExtraction = ValidateAndGroundMultimodalExtraction(
+                canonicalRedactedText,
+                userRedaction?.RedactedText,
+                imageRedaction.RedactedText,
+                inputModality,
+                extractionRaw.Payload);
+
+            var verifiedEntities = redactionService.ExtractVerifiedDemoIdentifiers(
+                canonicalRedactedText,
+                workspaceId,
+                _secOpts.EntityHmacSecret);
+
+            // Step 3: Preserve ScamGraph Knowledge Pipeline — Deterministic Descriptor (desc-v1) -> Gemini Embedding -> Approved Pattern Card Retrieval
+            var descriptor = DescriptorBuilder.BuildReportDescriptor(validatedExtraction);
+            var embeddingResult = await embeddingService.EmbedAsync(descriptor, ct);
+            var patternHits = await vectorSearch.SearchActiveApprovedPatternsAsync(
+                workspaceId,
+                embeddingResult.Model,
+                _aiOpts.DescriptorVersion,
+                embeddingResult.Vector,
+                _aiOpts.TopK,
+                _aiOpts.MinimumSimilarity,
+                ct);
+            var observedRetrievalStatus = patternHits.Count > 0
+                ? DomainStates.RetrievalStatus.Matched
+                : DomainStates.RetrievalStatus.NoMatch;
+            var retrievedContexts = BuildRetrievedCardContexts(patternHits);
+
+            // Step 4: Risk Assessment after RAG retrieval (text + structured extraction ONLY — never sends raw image a second time!)
+            var assessmentRaw = await assessmentService.AssessAsync(
+                new AssessmentAiInput(canonicalRedactedText, validatedExtraction, retrievedContexts),
+                ct);
+
+            var validatedAssessment = ValidateAssessmentOutput(
+                canonicalRedactedText,
+                assessmentRaw.Payload,
+                retrievedContexts,
+                validatedExtraction);
+
+            // R12: If any retrieved active card was revoked or superseded during inference, rerun retrieval + assessment ONCE
+            if (retrievedContexts.Count > 0 && !await AreAllRetrievedVersionsStillActiveAsync(workspaceId, retrievedContexts, ct))
+            {
+                patternHits = await vectorSearch.SearchActiveApprovedPatternsAsync(
+                    workspaceId,
+                    embeddingResult.Model,
+                    _aiOpts.DescriptorVersion,
+                    embeddingResult.Vector,
+                    _aiOpts.TopK,
+                    _aiOpts.MinimumSimilarity,
+                    ct);
+                observedRetrievalStatus = patternHits.Count > 0
+                    ? DomainStates.RetrievalStatus.Matched
+                    : DomainStates.RetrievalStatus.NoMatch;
+                retrievedContexts = BuildRetrievedCardContexts(patternHits);
+
+                assessmentRaw = await assessmentService.AssessAsync(
+                    new AssessmentAiInput(canonicalRedactedText, validatedExtraction, retrievedContexts),
+                    ct);
+                validatedAssessment = ValidateAssessmentOutput(
+                    canonicalRedactedText,
+                    assessmentRaw.Payload,
+                    retrievedContexts,
+                    validatedExtraction);
+            }
+
+            swTotal.Stop();
+
+            // Step 5: Open DB transaction ONLY AFTER all external AI calls succeed — lock workspace, verify generation & active cards, commit atomically
+            var canonicalRawForFingerprint = hasUserText
+                ? $"{rawText.Trim()}\n{normalizedObservedImageText}"
+                : normalizedObservedImageText;
+            var contentFingerprint = redactionService.ComputeExactContentFingerprint(
+                canonicalRawForFingerprint,
+                workspaceId,
+                _secOpts.EntityHmacSecret);
+
+            Guid committedReportId;
+            await using (var tx = await db.Database.BeginTransactionAsync(ct))
+            {
+                await WorkspaceLockHelper.LockActiveWorkspaceAsync(
+                    db,
+                    workspaceId,
+                    initialGeneration,
+                    ct,
+                    "Workspace đã được đặt lại trong khi đang phân tích",
+                    "Kết quả từ thế hệ workspace cũ đã bị hủy để đảm bảo cách ly dữ liệu.");
+
+                if (retrievedContexts.Count > 0 && !await AreAllRetrievedVersionsStillActiveAsync(workspaceId, retrievedContexts, ct))
+                {
+                    throw new ApiProblemException(
+                        StatusCodes.Status409Conflict,
+                        "STALE_PATTERN_VERSION_DURING_COMMIT",
+                        "Tri thức Pattern Card vừa thay đổi trạng thái",
+                        "Một Pattern Card được truy xuất vừa bị thu hồi hoặc thay thế đồng thời. Vui lòng chạy phân tích lại.");
+                }
+
+                var duplicateInTx = await db.Reports.AsNoTracking()
+                    .FirstOrDefaultAsync(r =>
+                        r.WorkspaceId == workspaceId &&
+                        r.ReporterSubjectId == reporterSubjectId &&
+                        r.IdempotencyKey == idempotencyKey, ct);
+
+                if (duplicateInTx is not null)
+                {
+                    await tx.RollbackAsync(ct);
+                    return await GetReportDetailAsync(duplicateInTx.Id, ct);
+                }
+
+                var committedAt = DateTimeOffset.UtcNow;
+                var report = new ReportEntity
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = workspaceId,
+                    ReporterSubjectId = reporterSubjectId,
+                    IdempotencyKey = idempotencyKey,
+                    SourceTextRedacted = canonicalRedactedText,
+                    ContentFingerprint = contentFingerprint,
+                    RedactionSummaryJson = JsonSerializer.Serialize(mergedPlaceholders, JsonOpts),
+                    Status = DomainStates.Report.Analyzed,
+                    CreatedAt = committedAt,
+                    UpdatedAt = committedAt
+                };
+                committedReportId = report.Id;
+
+                var storedAssessment = new StoredAssessmentRecord(
+                    validatedAssessment.RiskLevel,
+                    validatedAssessment.Summary,
+                    validatedAssessment.MatchedIndicators,
+                    validatedAssessment.ExclusionChecks,
+                    validatedAssessment.Unknowns,
+                    validatedAssessment.Advice,
+                    validatedExtraction.VisualObservations,
+                    validatedExtraction.InputModality,
+                    validatedExtraction.ImagePartialRead);
+
+                var analysis = new AnalysisEntity
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = workspaceId,
+                    ReportId = report.Id,
+                    AttemptNo = 1,
+                    InFlight = false,
+                    SchemaVersion = "1",
+                    PromptVersion = _aiOpts.PromptVersion,
+                    ExtractionJson = JsonSerializer.Serialize(validatedExtraction, JsonOpts),
+                    DescriptorText = descriptor,
+                    RiskLevel = validatedAssessment.RiskLevel,
+                    AssessmentJson = JsonSerializer.Serialize(storedAssessment, JsonOpts),
+                    LlmModel = assessmentRaw.Model,
+                    EmbeddingModel = embeddingResult.Model,
+                    RetrievalStatus = observedRetrievalStatus,
+                    PromptTokens = SumNullable(extractionRaw.PromptTokens, embeddingResult.PromptTokens, assessmentRaw.PromptTokens),
+                    CompletionTokens = SumNullable(extractionRaw.CompletionTokens, assessmentRaw.CompletionTokens),
+                    DurationMs = swTotal.ElapsedMilliseconds,
+                    StartedAt = now,
+                    CompletedAt = committedAt
+                };
+
+                db.Reports.Add(report);
+                db.Analyses.Add(analysis);
+
+                var isPg = db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+                db.ReportVectors.Add(new ReportVectorEntity
+                {
+                    WorkspaceId = workspaceId,
+                    AnalysisId = analysis.Id,
+                    ReportId = report.Id,
+                    IsLatestForReport = true,
+                    Model = embeddingResult.Model,
+                    Dimension = embeddingResult.Vector.Length,
+                    Embedding = isPg ? new Vector(embeddingResult.Vector) : null,
+                    EmbeddingFallbackJson = JsonSerializer.Serialize(embeddingResult.Vector),
+                    DescriptorVersion = _aiOpts.DescriptorVersion,
+                    CreatedAt = committedAt
+                });
+
+                var entityRecords = new List<ExtractedEntityRecord>();
+                foreach (var match in verifiedEntities)
+                {
+                    var entityRec = new ExtractedEntityRecord
+                    {
+                        Id = Guid.NewGuid(),
+                        WorkspaceId = workspaceId,
+                        AnalysisId = analysis.Id,
+                        ReportId = report.Id,
+                        Kind = match.Kind,
+                        DisplayMasked = match.DisplayMasked,
+                        NormalizedKeyHmac = match.NormalizedKeyHmac,
+                        SourceSpanStart = match.SpanStart,
+                        SourceSpanLength = match.SpanLength,
+                        Verified = true,
+                        IsGenericExcluded = match.IsGenericExcluded
+                    };
+                    entityRecords.Add(entityRec);
+                    db.Entities.Add(entityRec);
+                }
+
+                await CreateCandidateEvidenceLinksAsync(workspaceId, report.Id, entityRecords, ct);
+
+                for (var i = 0; i < retrievedContexts.Count; i++)
+                {
+                    var rc = retrievedContexts[i];
+                    var citedClaim = validatedAssessment.CitedCards.FirstOrDefault(c => c.Card.VersionId == rc.VersionId);
+                    var snapshot = new StoredCitationSnapshot(
+                        rc.PatternCode,
+                        rc.Content.Title,
+                        rc.VersionNo,
+                        citedClaim?.MatchReason ?? "Ứng viên ngữ nghĩa trong top-K.",
+                        rc.Content.PreventionAdvice);
+
+                    db.AnalysisPatternRefs.Add(new AnalysisPatternRefEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        WorkspaceId = workspaceId,
+                        AnalysisId = analysis.Id,
+                        PatternId = rc.PatternId,
+                        VersionId = rc.VersionId,
+                        VersionNo = rc.VersionNo,
+                        Rank = i + 1,
+                        Similarity = rc.Similarity,
+                        Cited = citedClaim is not null,
+                        SnapshotJson = JsonSerializer.Serialize(snapshot, JsonOpts)
+                    });
+                }
+
+                db.AuditEvents.Add(new AuditEventEntity
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = workspaceId,
+                    ActorSessionId = sessionContext.SessionId,
+                    ActorRole = sessionContext.Role,
+                    Action = "report_submitted_multimodal",
+                    TargetType = "report",
+                    TargetId = report.Id,
+                    CreatedAt = committedAt
+                });
+
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+
+            return await GetReportDetailAsync(committedReportId, ct);
+        }
+        finally
+        {
+            Array.Clear(rawBytes);
+            if (cleanBytesToZero is not null)
+            {
+                Array.Clear(cleanBytesToZero);
+            }
+        }
     }
 
     public async Task<object> AnalyzeReportAsync(Guid reportId, CancellationToken ct)
@@ -627,7 +1230,10 @@ public sealed class ReportAnalysisWorkflowService(
                     storedAssessment.Unknowns,
                     latestCompleted.RetrievalStatus,
                     pubCitations,
-                    storedAssessment.Advice);
+                    storedAssessment.Advice,
+                    storedAssessment.VisualObservations,
+                    storedAssessment.InputModality,
+                    storedAssessment.ImagePartialRead);
             }
 
             return new ReporterReportDetailResponse(
@@ -687,7 +1293,10 @@ public sealed class ReportAnalysisWorkflowService(
                 latestCompleted.LlmModel,
                 latestCompleted.EmbeddingModel,
                 latestCompleted.DurationMs,
-                latestCompleted.CompletedAt ?? latestCompleted.StartedAt);
+                latestCompleted.CompletedAt ?? latestCompleted.StartedAt,
+                storedAssessment.VisualObservations,
+                storedAssessment.InputModality,
+                storedAssessment.ImagePartialRead);
         }
 
         var placeholders = JsonSerializer.Deserialize<Dictionary<string, int>>(report.RedactionSummaryJson, JsonOpts) ?? [];
@@ -738,10 +1347,130 @@ public sealed class ReportAnalysisWorkflowService(
             SanitizeList(raw.Unknowns, 8, 120));
     }
 
+    internal static ExtractionSchemaDto ValidateAndGroundMultimodalExtraction(
+        string canonicalRedactedText,
+        string? userRedactedText,
+        string imageRedactedText,
+        string inputModality,
+        ExtractionAiPayload raw)
+    {
+        var suspectedType = DomainStates.SuspectedType.All.Contains(raw.SuspectedType)
+            ? raw.SuspectedType
+            : DomainStates.SuspectedType.Unknown;
+
+        var userSectionOffset = -1;
+        if (!string.IsNullOrEmpty(userRedactedText))
+        {
+            var markerIdx = canonicalRedactedText.IndexOf(UserContextMarker, StringComparison.Ordinal);
+            if (markerIdx >= 0)
+            {
+                userSectionOffset = canonicalRedactedText.IndexOf(userRedactedText, markerIdx, StringComparison.Ordinal);
+            }
+        }
+
+        var imageMarkerIdx = canonicalRedactedText.IndexOf(ImageContentMarker, StringComparison.Ordinal);
+        var imageSectionOffset = imageMarkerIdx >= 0
+            ? canonicalRedactedText.IndexOf(imageRedactedText, imageMarkerIdx, StringComparison.Ordinal)
+            : -1;
+
+        var groundedIndicators = new List<IndicatorEvidenceDto>();
+        foreach (var ind in (raw.Indicators ?? []).Take(10))
+        {
+            if (string.IsNullOrWhiteSpace(ind.Kind) || string.IsNullOrWhiteSpace(ind.Quote)) continue;
+
+            (int Start, int Length)? resolvedSpan = null;
+            string? resolvedSource = null;
+
+            if (string.Equals(ind.Source, "user_text", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(userRedactedText) &&
+                userSectionOffset >= 0)
+            {
+                var local = RedactionAndEntityService.ResolveUniqueQuoteSpan(userRedactedText, ind.Quote);
+                if (local is { } span)
+                {
+                    resolvedSpan = (userSectionOffset + span.Start, span.Length);
+                    resolvedSource = "user_text";
+                }
+            }
+            else if (string.Equals(ind.Source, "image_text", StringComparison.OrdinalIgnoreCase) &&
+                     imageSectionOffset >= 0)
+            {
+                var local = RedactionAndEntityService.ResolveUniqueQuoteSpan(imageRedactedText, ind.Quote);
+                if (local is { } span)
+                {
+                    resolvedSpan = (imageSectionOffset + span.Start, span.Length);
+                    resolvedSource = "image_text";
+                }
+            }
+
+            // Deterministic fallback when model omitted or swapped source label: prefer image section or user section uniquely
+            if (resolvedSpan is null)
+            {
+                var wholeSpan = RedactionAndEntityService.ResolveUniqueQuoteSpan(canonicalRedactedText, ind.Quote);
+                if (wholeSpan is { } span)
+                {
+                    resolvedSpan = span;
+                    resolvedSource = imageMarkerIdx >= 0 && span.Start >= imageMarkerIdx ? "image_text" : "user_text";
+                }
+                else if (imageSectionOffset >= 0)
+                {
+                    var localImg = RedactionAndEntityService.ResolveUniqueQuoteSpan(imageRedactedText, ind.Quote);
+                    if (localImg is { } imgSpan)
+                    {
+                        resolvedSpan = (imageSectionOffset + imgSpan.Start, imgSpan.Length);
+                        resolvedSource = "image_text";
+                    }
+                }
+            }
+
+            if (resolvedSpan is { } validSpan)
+            {
+                var exactSlice = canonicalRedactedText.Substring(validSpan.Start, validSpan.Length);
+                if (groundedIndicators.All(g => !(g.SpanStart == validSpan.Start && g.SpanLength == validSpan.Length && g.Kind == ind.Kind.Trim())))
+                {
+                    groundedIndicators.Add(new IndicatorEvidenceDto(
+                        ind.Kind.Trim(),
+                        exactSlice,
+                        validSpan.Start,
+                        validSpan.Length,
+                        true,
+                        resolvedSource));
+                }
+            }
+        }
+
+        var unknowns = SanitizeList(raw.Unknowns, 8, 120);
+        if (raw.ImagePartialRead == true &&
+            !unknowns.Any(u => u.Contains("mờ", StringComparison.OrdinalIgnoreCase) || u.Contains("partial", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (unknowns.Count < 8)
+            {
+                unknowns.Add("Một phần văn bản trong ảnh bị mờ hoặc bị cắt khuất; cần tự đối chiếu với ảnh gốc.");
+            }
+        }
+
+        var visualObservations = SanitizeList(raw.VisualObservations, 6, 160);
+
+        return new ExtractionSchemaDto(
+            "1",
+            suspectedType,
+            TrimBound(raw.ClaimedRole, 80),
+            TrimBound(raw.RequestedAction, 80),
+            SanitizeList(raw.BehaviorSteps, 10, 64),
+            groundedIndicators,
+            SanitizeList(raw.Exclusions, 8, 120),
+            unknowns,
+            InputModality: inputModality,
+            VisualObservations: visualObservations.Count > 0 ? visualObservations : null,
+            ImageUnreadable: raw.ImageUnreadable ?? false,
+            ImagePartialRead: raw.ImagePartialRead ?? false);
+    }
+
     internal static ValidatedAssessmentBundle ValidateAssessmentOutput(
         string sourceText,
         AssessmentAiPayload raw,
-        IReadOnlyList<RetrievedCardContext> retrievedWhitelist)
+        IReadOnlyList<RetrievedCardContext> retrievedWhitelist,
+        ExtractionSchemaDto? extractionContext = null)
     {
         if (!DomainStates.RiskLevel.All.Contains(raw.RiskLevel))
         {
@@ -774,18 +1503,63 @@ public sealed class ReportAnalysisWorkflowService(
             }
         }
 
+        var imageMarkerIdx = sourceText.IndexOf(ImageContentMarker, StringComparison.Ordinal);
+        var imageBodyStart = imageMarkerIdx >= 0 ? imageMarkerIdx + ImageContentMarker.Length : -1;
+        var imageBodySlice = imageBodyStart >= 0 && imageBodyStart < sourceText.Length
+            ? sourceText[imageBodyStart..]
+            : null;
+        var userMarkerIdx = sourceText.IndexOf(UserContextMarker, StringComparison.Ordinal);
+        var userBodyStart = userMarkerIdx >= 0 ? userMarkerIdx + UserContextMarker.Length : -1;
+        var userBodySlice = userBodyStart >= 0 && imageMarkerIdx > userBodyStart
+            ? sourceText[userBodyStart..imageMarkerIdx]
+            : null;
+
         var verifiedIndicators = new List<IndicatorEvidenceDto>();
         foreach (var ind in (raw.MatchedIndicators ?? []).Take(10))
         {
-            var span = RedactionAndEntityService.ResolveUniqueQuoteSpan(sourceText, ind.Quote);
-            if (span is { } validSpan)
+            (int Start, int Length)? resolvedSpan = RedactionAndEntityService.ResolveUniqueQuoteSpan(sourceText, ind.Quote);
+            string? evidenceSource = null;
+
+            if (resolvedSpan is { } wholeSpan)
+            {
+                if (imageMarkerIdx >= 0)
+                {
+                    evidenceSource = wholeSpan.Start >= imageMarkerIdx ? "image_text" : "user_text";
+                }
+                else if (extractionContext?.InputModality == "text_only")
+                {
+                    evidenceSource = "user_text";
+                }
+            }
+            else if (imageBodySlice is not null)
+            {
+                // Handle quotes appearing in both user context and image section by checking section uniqueness
+                var imgLocal = RedactionAndEntityService.ResolveUniqueQuoteSpan(imageBodySlice, ind.Quote);
+                if (imgLocal is { } imgSpan)
+                {
+                    resolvedSpan = (imageBodyStart + imgSpan.Start, imgSpan.Length);
+                    evidenceSource = "image_text";
+                }
+                else if (userBodySlice is not null)
+                {
+                    var usrLocal = RedactionAndEntityService.ResolveUniqueQuoteSpan(userBodySlice, ind.Quote);
+                    if (usrLocal is { } usrSpan)
+                    {
+                        resolvedSpan = (userBodyStart + usrSpan.Start, usrSpan.Length);
+                        evidenceSource = "user_text";
+                    }
+                }
+            }
+
+            if (resolvedSpan is { } validSpan)
             {
                 verifiedIndicators.Add(new IndicatorEvidenceDto(
                     ind.Kind.Trim(),
                     sourceText.Substring(validSpan.Start, validSpan.Length),
                     validSpan.Start,
                     validSpan.Length,
-                    true));
+                    true,
+                    evidenceSource));
             }
         }
 
@@ -803,12 +1577,27 @@ public sealed class ReportAnalysisWorkflowService(
                 TrimBound(e.Rationale, 300) ?? string.Empty))
             .ToList();
 
+        var effectiveRiskLevel = raw.RiskLevel;
+        var unknowns = SanitizeList(raw.Unknowns, 8, 140);
+
+        // Safety invariant: never conclude no_clear_indicators solely because parts of the image were unreadable
+        if (extractionContext?.ImagePartialRead == true &&
+            effectiveRiskLevel == DomainStates.RiskLevel.NoClearIndicators &&
+            exclusionChecks.All(c => c.Status != "matched"))
+        {
+            effectiveRiskLevel = DomainStates.RiskLevel.InsufficientInformation;
+            if (!unknowns.Any(u => u.Contains("mờ", StringComparison.OrdinalIgnoreCase)) && unknowns.Count < 8)
+            {
+                unknowns.Add("Một phần văn bản trong ảnh không đọc rõ nên chưa đủ cơ sở để kết luận không có dấu hiệu rủi ro.");
+            }
+        }
+
         return new ValidatedAssessmentBundle(
-            raw.RiskLevel,
+            effectiveRiskLevel,
             TrimBound(raw.Summary, 600)!,
             verifiedIndicators,
             exclusionChecks,
-            SanitizeList(raw.Unknowns, 8, 140),
+            unknowns,
             validatedCitations,
             advice);
     }
@@ -1023,7 +1812,10 @@ public sealed class ReportAnalysisWorkflowService(
         IReadOnlyList<IndicatorEvidenceDto> MatchedIndicators,
         IReadOnlyList<ExclusionCheckDto> ExclusionChecks,
         IReadOnlyList<string> Unknowns,
-        IReadOnlyList<string> Advice);
+        IReadOnlyList<string> Advice,
+        IReadOnlyList<string>? VisualObservations = null,
+        string? InputModality = null,
+        bool? ImagePartialRead = null);
 
     private sealed record StoredCitationSnapshot(
         string PatternCode,

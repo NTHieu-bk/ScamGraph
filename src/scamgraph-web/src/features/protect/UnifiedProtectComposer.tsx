@@ -533,12 +533,12 @@ export function UnifiedProtectComposer({
                   <Stack spacing={0.25}>
                     <Typography variant="body2" color="text.primary" sx={{ fontSize: '0.89rem', lineHeight: 1.5 }}>
                       {hasImage
-                        ? 'Tôi xác nhận chỉ sử dụng dữ liệu giả lập (không chứa OTP, mật khẩu, số thẻ thật) và đồng ý để AI đọc ảnh, phân tích nội dung được trích xuất.'
-                        : 'Tôi xác nhận chỉ sử dụng dữ liệu giả lập hoặc đã ẩn danh phù hợp (không nhập OTP, mật khẩu hay số thẻ thật).'}
+                        ? 'Tôi xác nhận nội dung văn bản và ảnh chỉ chứa dữ liệu giả lập (không có OTP, mật khẩu, số thẻ hay thông tin cá nhân thật) và đồng ý gửi tới nhà cung cấp AI bên ngoài để phân tích.'
+                        : 'Tôi xác nhận chỉ sử dụng dữ liệu giả lập hoặc đã ẩn danh phù hợp (không nhập OTP, mật khẩu hay số thẻ thật) và đồng ý gửi văn bản tới nhà cung cấp AI bên ngoài để phân tích.'}
                     </Typography>
                     {hasImage && (
-                      <Typography variant="caption" color="text.secondary">
-                        Ảnh chỉ được gửi xử lý sau khi bạn xác nhận và bấm Kiểm tra với AI; hệ thống xóa metadata EXIF và không lưu ảnh gốc.
+                      <Typography variant="caption" color="text.secondary" data-testid="composer-external-provider-notice">
+                        Ảnh (đã xóa metadata EXIF) và nội dung văn bản chỉ được gửi trực tiếp tới nhà cung cấp AI bên ngoài sau khi bạn bấm Kiểm tra với AI; hệ thống không lưu ảnh gốc và không thể quét trước toàn bộ nội dung nhạy cảm bên trong hình ảnh trước khi gửi.
                       </Typography>
                     )}
                   </Stack>

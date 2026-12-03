@@ -614,6 +614,220 @@ public sealed class AiAdapterContractTests
         Assert.True(snap.CounterScopeIsProcessLocal);
     }
 
+    [Fact]
+    public async Task NativeMultimodalExtraction_SerializesAnthropicAndOpenAiPayloads_IsolatesCredentials_And_RejectsInvalidSchema()
+    {
+        var fakePngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03 };
+        var expectedB64 = Convert.ToBase64String(fakePngBytes);
+
+        // 1. AnthropicMessages serialization: single /messages call with image (source.type=base64) + text + tool_choice using Chat credentials ONLY
+        string? capturedAnthropicUrl = null;
+        string? capturedAnthropicBody = null;
+        string? capturedXApiKey = null;
+        string? capturedAuth = null;
+
+        var anthropicClient = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler(async (req, _) =>
+            {
+                capturedAnthropicUrl = req.RequestUri!.ToString();
+                capturedAnthropicBody = await req.Content!.ReadAsStringAsync();
+                capturedXApiKey = req.Headers.TryGetValues("x-api-key", out var xk) ? xk.FirstOrDefault() : null;
+                capturedAuth = req.Headers.Authorization?.ToString();
+
+                return JsonOk("""
+                    {
+                      "id": "msg_mm_1",
+                      "model": "gemini-3.8-flash",
+                      "stop_reason": "tool_use",
+                      "usage": { "input_tokens": 510, "output_tokens": 180 },
+                      "content": [
+                        { "type": "thinking", "thinking": "Internal reasoning ignored" },
+                        {
+                          "type": "tool_use",
+                          "id": "toolu_mm_1",
+                          "name": "scamgraph_multimodal_extraction_v1",
+                          "input": {
+                            "schemaVersion": "1",
+                            "suspectedType": "refund_related",
+                            "claimedRole": "CSKH",
+                            "requestedAction": "advance_fee",
+                            "behaviorSteps": ["refund_claim", "fee_request"],
+                            "indicators": [
+                              { "kind": "advance_fee", "quote": "phí kích hoạt 200.000đ", "source": "image_text" },
+                              { "kind": "user_context_cue", "quote": "có lừa đảo không", "source": "user_text" }
+                            ],
+                            "exclusions": [],
+                            "unknowns": ["brand_authenticity_unverified"],
+                            "observedImageText": "Vui lòng chuyển trước khoản phí kích hoạt 200.000đ tới DEMO_ACCOUNT_IMG_CHECK01.",
+                            "visualObservations": ["Khung tin nhắn mô phỏng giao diện CSKH"],
+                            "imageUnreadable": false,
+                            "imagePartialRead": false
+                          }
+                        }
+                      ]
+                    }
+                    """);
+            })),
+            Options.Create(new AiOptions
+            {
+                Provider = "OpenAI",
+                ChatProtocol = "AnthropicMessages",
+                BaseUrl = "https://gateway.example.invalid/v1",
+                ApiKey = "chat-native-key-01",
+                VisionBaseUrl = "https://legacy-vision.example.invalid/v1",
+                VisionApiKey = "legacy-vision-key-NEVER-USED",
+                VisionModel = "legacy-vision-model",
+                EmbeddingBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                EmbeddingApiKey = "embed-key-02",
+                ChatModel = "gemini-3.8-flash",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var mmRes = await anthropicClient.ExtractMultimodalAsync(
+            new MultimodalExtractionInput(
+                "Ảnh này có lừa đảo không?",
+                new MultimodalImageAttachment(fakePngBytes, "image/png", 100, 80)),
+            CancellationToken.None);
+
+        Assert.Equal("https://gateway.example.invalid/v1/messages", capturedAnthropicUrl);
+        Assert.Equal("chat-native-key-01", capturedXApiKey);
+        Assert.Null(capturedAuth);
+        Assert.DoesNotContain("legacy-vision", capturedAnthropicUrl!, StringComparison.Ordinal);
+
+        using (var reqDoc = System.Text.Json.JsonDocument.Parse(capturedAnthropicBody!))
+        {
+            var msgContent = reqDoc.RootElement.GetProperty("messages")[0].GetProperty("content");
+            Assert.Equal(2, msgContent.GetArrayLength());
+            Assert.Equal("image", msgContent[0].GetProperty("type").GetString());
+            Assert.Equal("base64", msgContent[0].GetProperty("source").GetProperty("type").GetString());
+            Assert.Equal("image/png", msgContent[0].GetProperty("source").GetProperty("media_type").GetString());
+            Assert.Equal(expectedB64, msgContent[0].GetProperty("source").GetProperty("data").GetString());
+            Assert.Equal("text", msgContent[1].GetProperty("type").GetString());
+            Assert.Contains("Ảnh này có lừa đảo không?", msgContent[1].GetProperty("text").GetString());
+            Assert.Equal("scamgraph_multimodal_extraction_v1", reqDoc.RootElement.GetProperty("tool_choice").GetProperty("name").GetString());
+        }
+
+        Assert.Equal("gemini-3.8-flash", mmRes.Model);
+        Assert.Equal("refund_related", mmRes.Payload.SuspectedType);
+        Assert.Contains("DEMO_ACCOUNT_IMG_CHECK01", mmRes.Payload.ObservedImageText);
+        Assert.Single(mmRes.Payload.VisualObservations!);
+        Assert.False(mmRes.Payload.ImageUnreadable);
+
+        // 2. OpenAiChatCompletions serialization: single /chat/completions call with image_url data URI + text + strict json_schema
+        string? capturedOpenAiUrl = null;
+        string? capturedOpenAiBody = null;
+        var openAiClient = new OpenAiProviderClient(
+            new HttpClient(new DelegateHandler(async (req, _) =>
+            {
+                capturedOpenAiUrl = req.RequestUri!.ToString();
+                capturedOpenAiBody = await req.Content!.ReadAsStringAsync();
+                return JsonOk("""
+                    {
+                      "model": "gemini-3.5-flash-lite",
+                      "choices": [{
+                        "finish_reason": "stop",
+                        "message": {
+                          "content": "{\"schemaVersion\":\"1\",\"suspectedType\":\"impersonation\",\"claimedRole\":\"CSKH\",\"requestedAction\":\"advance_fee\",\"behaviorSteps\":[\"fee_request\"],\"indicators\":[{\"kind\":\"advance_fee\",\"quote\":\"nộp phí\",\"source\":\"image_text\"}],\"exclusions\":[],\"unknowns\":[\"sender_identity\"],\"observedImageText\":\"Yêu cầu nộp phí ngay.\",\"visualObservations\":[\"Hiển thị mã QR\"],\"imageUnreadable\":false,\"imagePartialRead\":true}"
+                        }
+                      }]
+                    }
+                    """);
+            })),
+            Options.Create(new AiOptions
+            {
+                Provider = "OpenAI",
+                ChatProtocol = "OpenAiChatCompletions",
+                BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/",
+                ApiKey = "gemini-official-key",
+                ChatModel = "gemini-3.5-flash-lite",
+                EmbeddingModel = "gemini-embedding-001",
+                EmbeddingDimension = 4,
+                Mode = "live"
+            }),
+            NullLogger<OpenAiProviderClient>.Instance);
+
+        var openAiRes = await openAiClient.ExtractMultimodalAsync(
+            new MultimodalExtractionInput(null, new MultimodalImageAttachment(fakePngBytes, "image/png", 100, 80)),
+            CancellationToken.None);
+
+        Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", capturedOpenAiUrl);
+        using (var oaDoc = System.Text.Json.JsonDocument.Parse(capturedOpenAiBody!))
+        {
+            var userContent = oaDoc.RootElement.GetProperty("messages")[1].GetProperty("content");
+            Assert.Equal("text", userContent[0].GetProperty("type").GetString());
+            Assert.Equal("image_url", userContent[1].GetProperty("type").GetString());
+            Assert.Equal($"data:image/png;base64,{expectedB64}", userContent[1].GetProperty("image_url").GetProperty("url").GetString());
+            Assert.Equal("scamgraph_multimodal_extraction_v1", oaDoc.RootElement.GetProperty("response_format").GetProperty("json_schema").GetProperty("name").GetString());
+        }
+        Assert.True(openAiRes.Payload.ImagePartialRead);
+
+        // 3. Invalid multimodal structured output -> 503 AI_INVALID_SCHEMA
+        var badIndicatorSourceJson = """
+            {
+              "schemaVersion": "1",
+              "suspectedType": "refund_related",
+              "claimedRole": null,
+              "requestedAction": null,
+              "behaviorSteps": [],
+              "indicators": [{"kind": "fee", "quote": "phí", "source": "visual_guess"}],
+              "exclusions": [],
+              "unknowns": [],
+              "observedImageText": "phí",
+              "visualObservations": [],
+              "imageUnreadable": false,
+              "imagePartialRead": false
+            }
+            """;
+        var badEx = Assert.Throws<ApiProblemException>(() => OpenAiProviderClient.ParseAndValidateMultimodalExtractionPayload(badIndicatorSourceJson));
+        Assert.Equal(503, badEx.StatusCode);
+        Assert.Equal("AI_INVALID_SCHEMA", badEx.ErrorCode);
+
+        // 4. Multimodal grounding separates user_text vs image_text, drops visual observations from quotes, and partial-read blocks no_clear_indicators
+        var canonical = $"{ReportAnalysisWorkflowService.UserContextMarker}\nẢnh này có phải hoàn tiền lừa đảo không?\n\n{ReportAnalysisWorkflowService.ImageContentMarker}\nThông báo hoàn tiền đơn hàng, nộp phí kích hoạt 200.000đ.";
+        var rawMmPayload = new ExtractionAiPayload(
+            "1",
+            "refund_related",
+            "CSKH",
+            "advance_fee",
+            ["refund_claim", "fee_request"],
+            [
+                new RawIndicatorCandidate("user_context_cue", "hoàn tiền lừa đảo", "user_text"),
+                new RawIndicatorCandidate("advance_fee", "nộp phí kích hoạt", "image_text"),
+                new RawIndicatorCandidate("visual_fake", "Logo màu tím rất giống thật", "image_text") // fabricated / visual-only -> MUST be discarded!
+            ],
+            [],
+            ["sender_identity"],
+            ObservedImageText: "Thông báo hoàn tiền đơn hàng, nộp phí kích hoạt 200.000đ.",
+            VisualObservations: ["Có biểu tượng khung trò chuyện CSKH"],
+            ImageUnreadable: false,
+            ImagePartialRead: true);
+
+        var groundedMm = ReportAnalysisWorkflowService.ValidateAndGroundMultimodalExtraction(
+            canonical,
+            "Ảnh này có phải hoàn tiền lừa đảo không?",
+            "Thông báo hoàn tiền đơn hàng, nộp phí kích hoạt 200.000đ.",
+            "text_and_image",
+            rawMmPayload);
+
+        Assert.Equal("text_and_image", groundedMm.InputModality);
+        Assert.Equal(2, groundedMm.Indicators.Count);
+        Assert.Contains(groundedMm.Indicators, i => i.EvidenceSource == "user_text" && i.Quote == "hoàn tiền lừa đảo");
+        Assert.Contains(groundedMm.Indicators, i => i.EvidenceSource == "image_text" && i.Quote == "nộp phí kích hoạt");
+        Assert.DoesNotContain(groundedMm.Indicators, i => i.Quote.Contains("Logo màu tím"));
+        Assert.Single(groundedMm.VisualObservations!);
+
+        // Partial-read guardrail: AI returning no_clear_indicators with no matched exclusion MUST downgrade to insufficient_information
+        var partialAssess = ReportAnalysisWorkflowService.ValidateAssessmentOutput(
+            canonical,
+            new AssessmentAiPayload("no_clear_indicators", "Ảnh hơi mờ chưa rõ dấu hiệu.", [], [], [], [], ["Tự xác minh qua kênh chính thức."]),
+            [],
+            groundedMm);
+        Assert.Equal("insufficient_information", partialAssess.RiskLevel);
+    }
+
     private static HttpResponseMessage JsonOk(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")

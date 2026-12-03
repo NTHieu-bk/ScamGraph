@@ -275,6 +275,202 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task NativeMultimodalProtectSubmit_CoversTextOnly_ImageOnly_TextAndImage_Validation_Unreadable_Secret_Idempotency_Rag_And_FeatureFlag()
+    {
+        using var client = new ProductTestClient(_factory);
+        await client.CreateWorkspaceAsync();
+
+        var validPng = CreateHighEntropyPng(220, 220);
+        var validJpeg = CreateValidJpegWithApp1Exif(120, 90);
+        var mockAi = _factory.Services.GetRequiredService<DeterministicMockAiServices>();
+        var legacyVisionCalls = 0;
+        mockAi.CustomImageHandlerForTesting = (_, _) =>
+        {
+            Interlocked.Increment(ref legacyVisionCalls);
+            throw new InvalidOperationException("Primary native multimodal pipeline must NEVER invoke legacy Vision OCR!");
+        };
+
+        try
+        {
+            // 1. Multipart validation: missing CSRF -> 403, unconfirmed -> 422, remote URL -> 422, empty -> 422, bad MIME -> 415, truncated PNG -> 422, >2MiB -> 413
+            using (var noCsrf = await client.PostProtectMultimodalAsync(text: "test", imageBytes: validPng, fileName: "a.png", mediaType: "image/png", syntheticConfirmed: true, includeCsrf: false))
+                Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
+
+            using (var unconf = await client.PostProtectMultimodalAsync(text: "test", imageBytes: null, fileName: null, mediaType: null, syntheticConfirmed: false))
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, unconf.StatusCode);
+
+            using (var urlRej = await client.PostProtectMultimodalAsync(text: "test", imageBytes: validPng, fileName: "a.png", mediaType: "image/png", syntheticConfirmed: true, extraField: ("imageUrl", "https://evil.invalid/x.png")))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, urlRej.StatusCode);
+                Assert.Contains("REMOTE_IMAGE_URL_FORBIDDEN", await urlRej.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+
+            using (var emptyBoth = await client.PostProtectMultimodalAsync(text: "   ", imageBytes: null, fileName: null, mediaType: null, syntheticConfirmed: true))
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, emptyBoth.StatusCode);
+
+            using (var fakePng = await client.PostProtectMultimodalAsync(text: null, imageBytes: Encoding.UTF8.GetBytes("not-png"), fileName: "x.png", mediaType: "image/png", syntheticConfirmed: true))
+                Assert.Equal(HttpStatusCode.UnsupportedMediaType, fakePng.StatusCode);
+
+            // Truncated PNG (complete decode validation rejects IncompleteInput!)
+            var truncatedPng = validPng[..(validPng.Length / 2)];
+            using (var truncResp = await client.PostProtectMultimodalAsync(text: null, imageBytes: truncatedPng, fileName: "trunc.png", mediaType: "image/png", syntheticConfirmed: true))
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, truncResp.StatusCode);
+
+            var oversized = new byte[InputValidationService.MaxImageFileBytes + 1024];
+            Buffer.BlockCopy(validPng, 0, oversized, 0, Math.Min(validPng.Length, 1024));
+            using (var tooLarge = await client.PostProtectMultimodalAsync(text: null, imageBytes: oversized, fileName: "big.png", mediaType: "image/png", syntheticConfirmed: true))
+                Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
+
+            // 2. Text-only via /api/v1/protect/submit -> succeeds cleanly
+            using (var textOnlyResp = await client.PostProtectMultimodalAsync(
+                text: "[DỮ LIỆU GIẢ LẬP] Người gửi tự xưng CSKH thông báo hoàn tiền đơn hàng lỗi, yêu cầu nộp phí xác minh tới DEMO_ACCOUNT_TXT_01.",
+                imageBytes: null, fileName: null, mediaType: null, syntheticConfirmed: true, idempotencyKey: "mm-text-only-1"))
+            {
+                Assert.Equal(HttpStatusCode.OK, textOnlyResp.StatusCode);
+                var detail = await textOnlyResp.Content.ReadFromJsonAsync<ReporterReportDetailResponse>(JsonOpts);
+                Assert.NotNull(detail);
+                Assert.Equal("analyzed", detail!.Status);
+                Assert.Equal("suspicious", detail.Assessment?.RiskLevel);
+            }
+
+            // 3. Image-only via /api/v1/protect/submit -> native multimodal extraction, visualObservations, image_text provenance, 0 legacy Vision calls, 0 base64 stored
+            ReporterReportDetailResponse imgOnlyDetail;
+            using (var imgOnlyResp = await client.PostProtectMultimodalAsync(
+                text: null, imageBytes: validPng, fileName: "shot.png", mediaType: "image/png", syntheticConfirmed: true, idempotencyKey: "mm-img-only-1"))
+            {
+                Assert.Equal(HttpStatusCode.OK, imgOnlyResp.StatusCode);
+                imgOnlyDetail = (await imgOnlyResp.Content.ReadFromJsonAsync<ReporterReportDetailResponse>(JsonOpts))!;
+                Assert.Equal("analyzed", imgOnlyDetail.Status);
+                Assert.Equal("suspicious", imgOnlyDetail.Assessment?.RiskLevel);
+                Assert.Equal("image_only", imgOnlyDetail.Assessment?.InputModality);
+                Assert.NotEmpty(imgOnlyDetail.Assessment!.VisualObservations!);
+                Assert.Contains(imgOnlyDetail.Assessment.MatchedIndicators, i => i.EvidenceSource == "image_text");
+                Assert.DoesNotContain("iVBOR", imgOnlyDetail.SourceTextRedacted, StringComparison.Ordinal);
+                Assert.DoesNotContain("data:image/", imgOnlyDetail.SourceTextRedacted, StringComparison.Ordinal);
+            }
+
+            // 4. Duplicate submit with same Idempotency-Key -> returns same reportId without creating a duplicate report
+            var quotaGuard = _factory.Services.GetRequiredService<QuotaAndConcurrencyGuard>();
+            var quotaBeforeDup = quotaGuard.GlobalDailyRequestsUsed;
+            using (var dupResp = await client.PostProtectMultimodalAsync(
+                text: null, imageBytes: validPng, fileName: "shot.png", mediaType: "image/png", syntheticConfirmed: true, idempotencyKey: "mm-img-only-1"))
+            {
+                Assert.Equal(HttpStatusCode.OK, dupResp.StatusCode);
+                var dupDetail = (await dupResp.Content.ReadFromJsonAsync<ReporterReportDetailResponse>(JsonOpts))!;
+                Assert.Equal(imgOnlyDetail.ReportId, dupDetail.ReportId);
+                Assert.Equal(quotaBeforeDup, quotaGuard.GlobalDailyRequestsUsed);
+            }
+
+            // 5. Approve Pattern Card from imgOnlyDetail (as Analyst) -> submit Text + Image variant -> RAG cites active Pattern Card!
+            await client.SwitchRoleAsync("analyst");
+            var draft = await client.PostJsonAsync<PatternCardDetailResponse>("/api/v1/patterns/drafts", new CreatePatternDraftRequest([imgOnlyDetail.ReportId]));
+            var draftVer = draft.Versions[0];
+            await client.PostJsonAsync<PatternCardDetailResponse>(
+                $"/api/v1/patterns/{draft.PatternId}/versions/{draftVer.VersionId}/approve",
+                new ApprovePatternVersionRequest(draftVer.RevisionToken, true, "Duyệt mẫu hoàn tiền từ ảnh để kiểm thử RAG đa phương thức."));
+            await client.SwitchRoleAsync("reporter");
+
+            using (var combinedResp = await client.PostProtectMultimodalAsync(
+                text: "Ảnh chụp CSKH yêu cầu hoàn tiền này có lừa đảo không?",
+                imageBytes: validJpeg, fileName: "combined.jpg", mediaType: "image/jpeg", syntheticConfirmed: true, idempotencyKey: "mm-combined-1"))
+            {
+                Assert.Equal(HttpStatusCode.OK, combinedResp.StatusCode);
+                var comb = (await combinedResp.Content.ReadFromJsonAsync<ReporterReportDetailResponse>(JsonOpts))!;
+                Assert.Equal("analyzed", comb.Status);
+                Assert.Equal("text_and_image", comb.Assessment?.InputModality);
+                Assert.Equal("matched", comb.Assessment?.KnowledgeStatus);
+                Assert.NotEmpty(comb.Assessment!.PatternCitations);
+            }
+
+            var countBeforeErrorCases = (await client.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports?pageSize=50")).TotalCount;
+
+            // 6. Unreadable image -> 422 IMAGE_UNREADABLE, ZERO report persisted
+            mockAi.CustomMultimodalExtractionHandlerForTesting = _ => Task.FromResult(new ExtractionAiResult(
+                new ExtractionAiPayload("1", "unknown", null, null, [], [], [], ["image_blurry"], ObservedImageText: "", VisualObservations: [], ImageUnreadable: true, ImagePartialRead: false),
+                "mock-multimodal-v5", 100, 40, 10));
+            try
+            {
+                using var unreadableResp = await client.PostProtectMultimodalAsync(
+                    text: "Xem giúp ảnh này", imageBytes: validPng, fileName: "blur.png", mediaType: "image/png", syntheticConfirmed: true, idempotencyKey: "mm-unreadable-1");
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, unreadableResp.StatusCode);
+                Assert.Contains("IMAGE_UNREADABLE", await unreadableResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+            finally
+            {
+                mockAi.CustomMultimodalExtractionHandlerForTesting = null;
+            }
+
+            // 7. Prohibited secret inside AI-observed image text -> 422 without echoing OTP digits, ZERO report persisted
+            mockAi.CustomMultimodalExtractionHandlerForTesting = _ => Task.FromResult(new ExtractionAiResult(
+                new ExtractionAiPayload("1", "impersonation", "CSKH", "otp_request", [], [], [], [], ObservedImageText: "Tin nhắn giả: Mã OTP: 739204 để mở khóa.", VisualObservations: [], ImageUnreadable: false, ImagePartialRead: false),
+                "mock-multimodal-v5", 100, 40, 10));
+            try
+            {
+                using var secretImgResp = await client.PostProtectMultimodalAsync(
+                    text: null, imageBytes: validPng, fileName: "otp.png", mediaType: "image/png", syntheticConfirmed: true, idempotencyKey: "mm-secret-img-1");
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, secretImgResp.StatusCode);
+                var body = await secretImgResp.Content.ReadAsStringAsync();
+                Assert.Contains("SENSITIVE_SECRET_DETECTED", body, StringComparison.Ordinal);
+                Assert.DoesNotContain("739204", body, StringComparison.Ordinal);
+            }
+            finally
+            {
+                mockAi.CustomMultimodalExtractionHandlerForTesting = null;
+            }
+
+            // 8. Prohibited secret in user text with image attached -> rejected BEFORE AI call, ZERO report persisted
+            var quotaBeforeUserSecret = quotaGuard.GlobalDailyRequestsUsed;
+            using (var secretUserResp = await client.PostProtectMultimodalAsync(
+                text: "Mã OTP: 819203 nhờ kiểm tra ảnh này", imageBytes: validPng, fileName: "u.png", mediaType: "image/png", syntheticConfirmed: true, idempotencyKey: "mm-secret-user-1"))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, secretUserResp.StatusCode);
+                Assert.Equal(quotaBeforeUserSecret, quotaGuard.GlobalDailyRequestsUsed);
+            }
+
+            var countAfterErrorCases = (await client.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports?pageSize=50")).TotalCount;
+            Assert.Equal(countBeforeErrorCases, countAfterErrorCases);
+            Assert.Equal(0, legacyVisionCalls);
+        }
+        finally
+        {
+            mockAi.CustomImageHandlerForTesting = null;
+            mockAi.CustomMultimodalExtractionHandlerForTesting = null;
+        }
+
+        // 9. Feature flag ImageInputEnabled=false -> image rejected 404 FEATURE_DISABLED while text-only via /api/v1/protect/submit still works
+        var flagDbPath = Path.Combine(Path.GetTempPath(), $"scamgraph_mm_flag_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var flagFactory = CreateFactory(new Dictionary<string, string?>
+            {
+                ["Database:Provider"] = "SqliteFallback",
+                ["Database:AutoMigrateOnStartup"] = "true",
+                ["ConnectionStrings:DefaultConnection"] = $"Data Source={flagDbPath}",
+                ["AI:Mode"] = "mock",
+                ["Features:ProtectEnabled"] = "true",
+                ["Features:ImageInputEnabled"] = "false",
+                ["Security:EntityHmacSecret"] = "mm-feature-flag-hmac-secret-2026"
+            });
+            using var flagClient = new ProductTestClient(flagFactory);
+            await flagClient.CreateWorkspaceAsync();
+
+            using var imgOff = await flagClient.PostProtectMultimodalAsync(
+                text: "Kèm ảnh", imageBytes: validJpeg, fileName: "off.jpg", mediaType: "image/jpeg", syntheticConfirmed: true);
+            Assert.Equal(HttpStatusCode.NotFound, imgOff.StatusCode);
+            Assert.Contains("FEATURE_DISABLED", await imgOff.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+            using var textStillOk = await flagClient.PostProtectMultimodalAsync(
+                text: "[DỮ LIỆU GIẢ LẬP] Thông báo hoàn tiền yêu cầu chuyển phí xác minh.",
+                imageBytes: null, fileName: null, mediaType: null, syntheticConfirmed: true);
+            Assert.Equal(HttpStatusCode.OK, textStillOk.StatusCode);
+        }
+        finally
+        {
+            TryDeleteFile(flagDbPath);
+        }
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(Dictionary<string, string?> config)
         => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -433,6 +629,44 @@ public sealed class ProductCompletionIntegrationTests : IAsyncLifetime
 
             using var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = form };
             AttachSessionHeaders(req, includeCsrf);
+            var resp = await _http.SendAsync(req);
+            CaptureCookies(resp);
+            return resp;
+        }
+
+        public async Task<HttpResponseMessage> PostProtectMultimodalAsync(
+            string? text,
+            byte[]? imageBytes,
+            string? fileName,
+            string? mediaType,
+            bool syntheticConfirmed,
+            bool includeCsrf = true,
+            string? idempotencyKey = null,
+            (string Key, string Value)? extraField = null)
+        {
+            using var form = new MultipartFormDataContent();
+            if (text is not null)
+            {
+                form.Add(new StringContent(text), "text");
+            }
+            if (imageBytes is not null && fileName is not null && mediaType is not null)
+            {
+                var fileContent = new ByteArrayContent(imageBytes);
+                fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(mediaType);
+                form.Add(fileContent, "image", fileName);
+            }
+            form.Add(new StringContent(syntheticConfirmed ? "true" : "false"), "syntheticConfirmed");
+            if (extraField is not null)
+            {
+                form.Add(new StringContent(extraField.Value.Value), extraField.Value.Key);
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/protect/submit") { Content = form };
+            AttachSessionHeaders(req, includeCsrf);
+            if (!string.IsNullOrWhiteSpace(idempotencyKey))
+            {
+                req.Headers.Add("Idempotency-Key", idempotencyKey);
+            }
             var resp = await _http.SendAsync(req);
             CaptureCookies(resp);
             return resp;

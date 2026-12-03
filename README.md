@@ -15,10 +15,10 @@
 
 ## 1. Năng lực Sản phẩm Cốt lõi (V5)
 
-1. **ScamGraph Protect (`/protect`) — Khung Nhập Đa Phương Thức Thống Nhất (Văn bản & Ảnh):**
-   - Một khung nhập duy nhất theo trải nghiệm AI hiện đại hỗ trợ đầy đủ **3 tổ hợp đầu vào**: **chỉ văn bản**, **chỉ ảnh chụp màn hình**, hoặc **kết hợp văn bản + ảnh** (tối đa `4.000` ký tự và `1` ảnh `PNG`/`JPEG` tĩnh `≤ 2 MiB`, `≤ 4096×4096 px`; hỗ trợ nút đính kèm, kéo-thả trực tiếp vào khung nhập và dán ảnh `Ctrl+V`).
-   - **Luồng gửi một chạm an toàn (Single-submit):** Ảnh không được gửi đi khi chọn hay kéo-thả; chỉ sau khi người dùng xác nhận dữ liệu giả lập và bấm **`Kiểm tra với AI`**, hệ thống mới kiểm tra định dạng/pixel, xóa metadata EXIF/XMP/ICC trong RAM (**0** lưu ảnh gốc xuống đĩa), đọc nội dung ảnh, chặn thông tin nhạy cảm (OTP/mật khẩu/số thẻ) và chuyển thẳng sang phân tích Protect (không hiển thị màn hình OCR trung gian).
-   - Trả về 3 mức hành động trực quan (`Khoan chuyển tiền!` / `Cần kiểm tra thêm` / `Chưa thấy dấu hiệu rõ ràng`), phân biệt rõ bằng chứng từ văn bản người dùng nhập với nội dung AI đọc từ ảnh, lời khuyên hành động tức thời và phần **Thủ đoạn tương tự** khi khớp Pattern Card đang hiệu lực (`active`).
+1. **ScamGraph Protect (`/protect`) — Khung Nhập Đa Phương Thức Thống Nhất & Native Multimodal Chat:**
+   - Một khung nhập duy nhất theo trải nghiệm AI hiện đại hỗ trợ đầy đủ **3 tổ hợp đầu vào**: **chỉ văn bản**, **chỉ ảnh chụp màn hình**, hoặc **kết hợp văn bản + ảnh** (tối đa `4.000` ký tự và `1` ảnh `PNG`/`JPEG` tĩnh `≤ 2 MiB`, `≤ 4096×4096 px`, `≤ 12 MP`; hỗ trợ nút đính kèm, kéo-thả trực tiếp vào khung nhập và dán ảnh `Ctrl+V`).
+   - **Native Multimodal Single-Submit (`POST /api/v1/protect/submit`):** Ảnh không được gửi đi khi chọn hay kéo-thả; chỉ sau khi người dùng xác nhận dữ liệu giả lập (đồng ý gửi tới nhà cung cấp AI bên ngoài) và bấm **`Kiểm tra với AI`**, backend mới giải mã đầy đủ có giới hạn đồng thời, xóa metadata EXIF/XMP/ICC trong RAM (**0** lưu ảnh gốc/base64), và gửi **trực tiếp ảnh sạch + ngữ cảnh người dùng trong cùng một yêu cầu Multimodal Chat Extraction** (hỗ trợ cả `AnthropicMessages` và `OpenAiChatCompletions`, không dùng chuỗi trung gian `Vision OCR → Plain Text`).
+   - **Giữ nguyên toàn bộ đường ống tri thức ScamGraph:** `Text/Image → Multimodal Structured Extraction → Behavioral Descriptor (desc-v1) → Gemini Embedding (1536 dims) → Approved Pattern Card RAG → Risk Assessment (không gửi lại ảnh lần 2) → Protect Result`. Phân biệt rạch ròi trích dẫn văn bản người dùng nhập (`user_text`), văn bản AI đọc từ ảnh (`image_text`, chưa qua người dùng xác nhận) và **Quan sát trực quan từ ảnh** (`visualObservations`, không đánh đồng với trích dẫn văn bản).
 2. **Hành trình Vụ việc mẫu Có hướng dẫn (`Guided Demo V5`, 8 bước):**
    - Ngay bên dưới khung nhập trên `/protect` (tác vụ phụ **`Khám phá vụ việc mẫu`**) hoặc trong menu **Demo**, người trải nghiệm có thể nạp nhanh **`15` báo cáo giả lập đã phân tích trước + `1` Pattern Card `PAT-001` đang hiệu lực (`0` lượt gọi AI)**, tách biệt và không ghi đè dữ liệu người dùng tự nhập.
    - Dẫn dắt xuyên suốt từ `Workspace` (`/workspace`) → `Quét Discovery` (`/discovery`) để tự phát hiện nhóm hành vi mới (`eSIM 5G`, `complete-link-v2`, ngưỡng bao phủ `0.75`) → Tạo bản nháp & Phê duyệt `PAT-002` (`/patterns`) → Quay lại `/protect` (Bước 7) thử biến thể eSIM chưa từng xuất hiện và quan sát cảnh báo RAG tức thời.
@@ -35,7 +35,7 @@
 | Frontend (`src/scamgraph-web`) | React 19, TypeScript, Vite 6, Material UI 6, React Router 7 |
 | Backend (`src/ScamGraph.Api`) | ASP.NET Core Web API (.NET 10 LTS), Modular Monolith, `ProblemDetails`, `SkiaSharp` `3.116.1` |
 | Cơ sở dữ liệu | PostgreSQL 17 + `pgvector` (`Npgsql.EntityFrameworkCore.PostgreSQL` `9.0.4`, `Pgvector.EntityFrameworkCore` `0.3.0`), `SqliteFallback` chỉ cho dev/test |
-| AI Engine | Google Gemini Developer API (`gemini-3.5-flash-lite` cho Structured Output + Vision OCR và `gemini-embedding-001` `1536` chiều) |
+| AI Engine | Native Multimodal Chat (`OpenAiChatCompletions` với Google Gemini `gemini-3.5-flash-lite` hoặc `AnthropicMessages` qua gateway hỗ trợ multimodal) + Google `gemini-embedding-001` (`1536` chiều) |
 | Thư viện nguồn mở & AI Tooling | Chi tiết giấy phép và công cụ hỗ trợ (Antigravity Coding Agent) tại [`docs/THIRD_PARTY.md`](./docs/THIRD_PARTY.md) |
 | Dữ liệu tổng hợp có sẵn | `100%` tổng hợp tự tạo: `evaluation/data/*`, `guided_demo_fixture_v5.json`, `tests/fixtures/synthetic_chat_scam.png` |
 
@@ -66,12 +66,18 @@ npm --prefix src/scamgraph-web run dev
 # Truy cập: http://localhost:5173
 ```
 
-### 3.3. Kiểm thử Tự động (Clean Checkout)
+### 3.3. Kiểm thử Tự động (Clean Checkout) & Smoke Gateway Multimodal
 ```powershell
 dotnet build ScamGraph.sln -m:1
-dotnet test ScamGraph.sln -m:1 --no-build      # 34 Unit + 18 Integration (đặt REQUIRE_POSTGRES_TESTS=true + TEST_POSTGRES_CONNECTION để chạy thêm 7 PG suites)
-npm --prefix src/scamgraph-web run test        # 17 Vitest component tests
+dotnet test ScamGraph.sln -m:1 --no-build      # Unit + Integration (đặt REQUIRE_POSTGRES_TESTS=true + TEST_POSTGRES_CONNECTION để chạy thêm 7 PG suites)
+npm --prefix src/scamgraph-web run test        # Vitest component tests
 npm --prefix src/scamgraph-web run build
+
+# Xác minh 1 lượt smoke native multimodal trên gateway AnthropicMessages (không lưu API key vào repo):
+$env:AI__ApiKey="<YOUR_GATEWAY_API_KEY>"
+$env:AI__BaseUrl="https://1gw.gwai.cloud/v1"
+$env:AI__ChatModel="gemini-3.8-flash"
+node scripts/multimodal-gateway-smoke.mjs
 ```
 
 ---

@@ -329,7 +329,19 @@ v1.MapPost("/discovery/candidates/{id:guid}/create-draft", async (Guid id, Creat
 v1.MapGet("/dashboard/overview", async (int? days, DashboardQueryService svc, CancellationToken ct) =>
     Results.Ok(await svc.GetOverviewAsync(days, ct)));
 
-// Optional Multimodal Image Text Extraction (M5: endpoint-specific 2 MiB + 64 KiB cap; keeps global 64 KB cap intact)
+// Unified Native Multimodal Protect Submit (Text-only, Image-only, Text+Image in ONE logical multipart request; keeps global 64 KB cap intact)
+v1.MapPost("/protect/submit", async (HttpContext http, ReportAnalysisWorkflowService svc, CancellationToken ct) =>
+    {
+        var maxBodyFeature = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (maxBodyFeature is { IsReadOnly: false })
+        {
+            maxBodyFeature.MaxRequestBodySize = InputValidationService.MaxRequestBodyBytes;
+        }
+        return Results.Ok(await svc.SubmitAndAnalyzeMultimodalAsync(http, ct));
+    })
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(InputValidationService.MaxRequestBodyBytes));
+
+// Optional Legacy Image Text Extraction (kept temporarily for compatibility/rollback; primary Protect path uses /protect/submit native multimodal)
 v1.MapPost("/inputs/image/extract", async (HttpContext http, ImageInputService svc, CancellationToken ct) =>
     {
         var maxBodyFeature = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();

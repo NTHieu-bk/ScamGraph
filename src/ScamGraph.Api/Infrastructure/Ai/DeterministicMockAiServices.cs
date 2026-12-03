@@ -17,6 +17,77 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
 {
     private readonly AiOptions _opts = options.Value;
 
+    public Func<MultimodalExtractionInput, Task<ExtractionAiResult>>? CustomMultimodalExtractionHandlerForTesting { get; set; }
+
+    public async Task<ExtractionAiResult> ExtractMultimodalAsync(MultimodalExtractionInput input, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (input.Image is null)
+        {
+            return await ExtractAsync(input.UserProvidedText ?? string.Empty, ct);
+        }
+
+        if (CustomMultimodalExtractionHandlerForTesting is not null)
+        {
+            return await CustomMultimodalExtractionHandlerForTesting(input);
+        }
+
+        var userText = (input.UserProvidedText ?? string.Empty).Trim();
+        if (userText.Contains("[TEST_SIMULATE_AI_TIMEOUT]", StringComparison.Ordinal))
+        {
+            throw new ApiProblemException(503, "AI_PROVIDER_TIMEOUT", "Quá thời gian chờ dịch vụ AI", "Simulated timeout in test mode.");
+        }
+
+        const string defaultImageText =
+            "Người gửi (CSKH ĐƠN HÀNG DEMO): Thông báo đơn hàng của bạn bị lỗi hệ thống và đủ điều kiện hoàn tiền. " +
+            "Vui lòng truy cập esim-khancap-new99.invalid và chuyển trước khoản phí kích hoạt 200.000đ tới tài khoản DEMO_ACCOUNT_IMG_CHECK01 trong 30 phút để nhận lại tiền.";
+
+        var combinedForAnalysis = string.IsNullOrWhiteSpace(userText)
+            ? defaultImageText
+            : $"{userText}\n{defaultImageText}";
+
+        var baseExtract = await ExtractAsync(combinedForAnalysis, ct);
+        var indicators = new List<RawIndicatorCandidate>();
+
+        if (!string.IsNullOrWhiteSpace(userText))
+        {
+            TryAddQuote(userText, ["hoàn tiền", "phí kích hoạt", "phí xác minh", "lừa đảo", "nhiệm vụ", "công an"], "user_context_cue", indicators, "user_text");
+        }
+
+        TryAddQuote(defaultImageText, ["hoàn tiền", "đơn hàng lỗi"], "refund_lure", indicators, "image_text");
+        TryAddQuote(defaultImageText, ["phí kích hoạt", "phí xác minh", "nộp phí trước"], "advance_fee", indicators, "image_text");
+        TryAddQuote(defaultImageText, ["esim-khancap-new99.invalid"], "unverified_link", indicators, "image_text");
+
+        var unknowns = baseExtract.Payload.Unknowns.ToList();
+        if (!unknowns.Contains("brand_authenticity_unverified", StringComparer.Ordinal))
+        {
+            unknowns.Add("brand_authenticity_unverified");
+        }
+
+        var payload = new ExtractionAiPayload(
+            "1",
+            baseExtract.Payload.SuspectedType == DomainStates.SuspectedType.Unknown
+                ? DomainStates.SuspectedType.RefundRelated
+                : baseExtract.Payload.SuspectedType,
+            baseExtract.Payload.ClaimedRole ?? "customer_support",
+            baseExtract.Payload.RequestedAction ?? "advance_fee",
+            baseExtract.Payload.BehaviorSteps.Count > 0
+                ? baseExtract.Payload.BehaviorSteps
+                : ["refund_claim", "fee_request", "external_portal_redirect"],
+            indicators,
+            baseExtract.Payload.Exclusions,
+            unknowns,
+            ObservedImageText: defaultImageText,
+            VisualObservations:
+            [
+                "Ảnh chụp mô phỏng khung tin nhắn hỗ trợ khách hàng có mốc thúc giục 30 phút (không xác thực tính chính danh của thương hiệu)."
+            ],
+            ImageUnreadable: false,
+            ImagePartialRead: false);
+
+        return new ExtractionAiResult(payload, "mock-multimodal-v5", 220, 125, 22);
+    }
+
     public Task<ExtractionAiResult> ExtractAsync(string redactedText, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -337,7 +408,8 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
         string originalText,
         string[] candidatePhrases,
         string kind,
-        List<RawIndicatorCandidate> target)
+        List<RawIndicatorCandidate> target,
+        string? source = null)
     {
         foreach (var phrase in candidatePhrases)
         {
@@ -345,7 +417,7 @@ public sealed class DeterministicMockAiServices(IOptions<AiOptions> options)
             if (idx >= 0)
             {
                 var exactSlice = originalText.Substring(idx, phrase.Length);
-                target.Add(new RawIndicatorCandidate(kind, exactSlice));
+                target.Add(new RawIndicatorCandidate(kind, exactSlice, source));
                 return;
             }
         }

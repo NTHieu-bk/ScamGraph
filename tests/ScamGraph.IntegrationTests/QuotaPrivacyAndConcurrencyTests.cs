@@ -365,6 +365,40 @@ public sealed class QuotaPrivacyAndConcurrencyTests
 
             var gen2Reports = await client.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports");
             Assert.Empty(gen2Reports.Items);
+
+            // Native Multimodal Workspace Reset mid-inference: reset Gen 2 -> Gen 3 while ExtractMultimodalAsync is in-flight -> 409, Gen 3 has 0 reports!
+            var mmBarrierEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseMmBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            recorder.OnExtractHook = async ct =>
+            {
+                mmBarrierEntered.TrySetResult();
+                await releaseMmBarrier.Task.WaitAsync(ct);
+            };
+
+            byte[] pngBytes;
+            using (var bmp = new SkiaSharp.SKBitmap(64, 64))
+            {
+                using var canvas = new SkiaSharp.SKCanvas(bmp);
+                canvas.Clear(SkiaSharp.SKColors.White);
+                using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+                using var data = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                pngBytes = data.ToArray();
+            }
+
+            using var staleMmClient = client.CloneSession();
+            var inFlightMm = staleMmClient.PostMultimodalProtectAsync("Ảnh này có lừa đảo không?", pngBytes, "reset-test.png", "image/png");
+            await mmBarrierEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var gen3 = await client.PostJsonAsync<SessionInfoResponse>("/api/v1/demo/reset", new ResetWorkspaceRequest(true, false));
+            Assert.Equal(3, gen3.WorkspaceGeneration);
+
+            releaseMmBarrier.SetResult();
+            var staleMmResp = await inFlightMm;
+            recorder.OnExtractHook = null;
+            Assert.Equal(HttpStatusCode.Conflict, staleMmResp.StatusCode);
+
+            var gen3Reports = await client.GetJsonAsync<PagedResponse<ReportListItemDto>>("/api/v1/reports");
+            Assert.Empty(gen3Reports.Items);
         }
         finally
         {
@@ -394,6 +428,7 @@ public sealed class QuotaPrivacyAndConcurrencyTests
                     ["Demo:GlobalDailyRequestLimit"] = globalDailyLimit.ToString(),
                     ["Demo:MaxAnalysesPer10Minutes"] = "100",
                     ["Demo:MaxConcurrentInferences"] = maxConcurrentInferences.ToString(),
+                    ["Features:ImageInputEnabled"] = "true",
                     ["Security:EntityHmacSecret"] = "r06-r13-concurrency-hmac-secret-2026"
                 });
             });
@@ -451,6 +486,17 @@ public sealed class QuotaPrivacyAndConcurrencyTests
             lock (CapturedTexts) CapturedTexts.Add(redactedText);
             if (OnExtractHook is { } hook) await hook(ct);
             return await _inner.ExtractAsync(redactedText, ct);
+        }
+
+        public async Task<ExtractionAiResult> ExtractMultimodalAsync(MultimodalExtractionInput input, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _extractCalls);
+            if (!string.IsNullOrWhiteSpace(input.UserProvidedText))
+            {
+                lock (CapturedTexts) CapturedTexts.Add(input.UserProvidedText);
+            }
+            if (OnExtractHook is { } hook) await hook(ct);
+            return await _inner.ExtractMultimodalAsync(input, ct);
         }
 
         public async Task<EmbeddingAiResult> EmbedAsync(string descriptor, CancellationToken ct)
@@ -532,6 +578,30 @@ public sealed class QuotaPrivacyAndConcurrencyTests
         {
             var sub = await SubmitReportAsync(text);
             return await PostJsonAsync<AnalystReportDetailResponse>($"/api/v1/reports/{sub.ReportId}/analyze", new { });
+        }
+
+        public async Task<HttpResponseMessage> PostMultimodalProtectAsync(
+            string? text,
+            byte[] imageBytes,
+            string fileName,
+            string mediaType)
+        {
+            using var form = new MultipartFormDataContent();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                form.Add(new StringContent(text), "text");
+            }
+            var fileContent = new ByteArrayContent(imageBytes);
+            fileContent.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(mediaType);
+            form.Add(fileContent, "image", fileName);
+            form.Add(new StringContent("true"), "syntheticConfirmed");
+
+            using var req = BuildRequest(HttpMethod.Post, "/api/v1/protect/submit", null, true);
+            req.Content = form;
+            req.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            var resp = await _http.SendAsync(req);
+            CaptureCookies(resp);
+            return resp;
         }
 
         public Task<HttpResponseMessage> GetAsync(string path) => SendAsync(HttpMethod.Get, path, null, false);

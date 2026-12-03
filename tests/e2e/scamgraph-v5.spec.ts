@@ -476,19 +476,25 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
       fullPage: true,
     });
 
-    // Return to desktop, add gentle route delay to deterministically capture Screenshot 3 (AI processing state)
+    // Return to desktop, verify ZERO legacy /inputs/image/extract calls and add gentle route delay on /protect/submit to deterministically capture Screenshot 3
     await page.setViewportSize({ width: 1440, height: 900 });
+    let legacyOcrCalls = 0;
     await page.route('**/api/v1/inputs/image/extract', async (route) => {
+      legacyOcrCalls += 1;
+      await route.continue();
+    });
+    await page.route('**/api/v1/protect/submit', async (route) => {
       await new Promise((r) => setTimeout(r, 900));
       await route.continue();
     });
 
+    await expect(page.getByTestId('composer-external-provider-notice')).toBeVisible();
     await page.getByRole('checkbox').check();
     await page.getByTestId('composer-submit-button').click();
 
     await expect(page.getByTestId('protect-analyzing-view')).toBeVisible({ timeout: 5_000 });
     await expect(page.getByText(/ScamGraph đang kiểm tra nội dung của bạn\.\.\./i)).toBeVisible();
-    await expect(page.getByTestId('protect-analyzing-stage')).toContainText('Đang đọc nội dung ảnh...');
+    await expect(page.getByTestId('protect-analyzing-stage')).toContainText(/phân tích hình ảnh/i);
 
     // Screenshot 3: Unified AI processing state
     await page.screenshot({
@@ -496,13 +502,15 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
       fullPage: true,
     });
 
-    // Single-submit flows straight into standard Protect result (NO intermediate OCR screen!)
+    // Single-submit native multimodal flows straight into standard Protect result (NO intermediate OCR screen!)
     await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
       timeout: 20_000,
     });
     await expect(page.getByTestId('extracted-text-review')).toHaveCount(0);
     await expect(page.getByTestId('image-evidence-provenance-note')).toBeVisible();
+    await expect(page.getByTestId('visual-observations-box')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Bạn nên làm gì ngay?' })).toBeVisible();
+    expect(legacyOcrCalls).toBe(0);
 
     // Screenshot 4: Protect result from image
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -511,8 +519,8 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
       fullPage: true,
     });
 
-    // Verify Text + Image combined single-submit works cleanly too
-    await page.unroute('**/api/v1/inputs/image/extract');
+    // Verify Text + Image combined single-submit works cleanly too (0 legacy OCR calls!)
+    await page.unroute('**/api/v1/protect/submit');
     await page.getByRole('button', { name: 'Kiểm tra nội dung khác' }).click();
     await expect(page.getByTestId('composer-image-preview')).toHaveCount(0);
     await page
@@ -525,6 +533,8 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
     await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
       timeout: 20_000,
     });
+    expect(legacyOcrCalls).toBe(0);
+    await page.unroute('**/api/v1/inputs/image/extract');
 
     // Verify mobile layout on result state has zero overflow
     await page.setViewportSize({ width: 390, height: 844 });

@@ -335,6 +335,29 @@ export const apiClient = {
     });
   },
 
+  async submitProtectMultimodal(opts: {
+    text?: string;
+    imageFile?: File | null;
+    syntheticConfirmed: boolean;
+    idempotencyKey: string;
+    signal?: AbortSignal;
+  }): Promise<ReporterReportDetail> {
+    const form = new FormData();
+    if (opts.text && opts.text.trim().length > 0) {
+      form.append('text', opts.text);
+    }
+    if (opts.imageFile) {
+      form.append('image', opts.imageFile);
+    }
+    form.append('syntheticConfirmed', opts.syntheticConfirmed ? 'true' : 'false');
+    return request<ReporterReportDetail>('/protect/submit', {
+      method: 'POST',
+      idempotencyKey: opts.idempotencyKey,
+      body: form,
+      signal: opts.signal,
+    });
+  },
+
   async extractImageText(
     file: File,
     syntheticConfirmed: boolean,

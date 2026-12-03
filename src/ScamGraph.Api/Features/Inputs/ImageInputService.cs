@@ -170,8 +170,8 @@ public sealed partial class ImageInputService(
                 rawBytes = rawBytes[..totalRead];
             }
 
-            // Validate magic bytes, dimensions, frame count and re-encode cleanly in RAM (strips EXIF/XMP/ICC) BEFORE quota spend
-            var clean = inputValidation.ValidateAndStripMetadata(rawBytes, file.ContentType);
+            // Validate magic bytes, dimensions, frame count and re-encode cleanly in RAM (strips EXIF/XMP/ICC) with bounded concurrency BEFORE quota spend
+            var clean = await inputValidation.ValidateAndStripMetadataAsync(rawBytes, file.ContentType, ct);
 
             await quotaGuard.CheckAndReserveBillableOperationAsync(db, workspaceId, ct);
             using var slot = await quotaGuard.AcquireInferenceSlotAsync(ct);

@@ -9,7 +9,6 @@ import { useSession } from '../context/SessionContext';
 import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 import { useProtectShell } from '../features/protect/ProtectLayout';
 import {
-  composeMultimodalPayload,
   containsProhibitedSecret,
   isAbortError,
   mapProtectError,
@@ -296,79 +295,28 @@ export function ProtectPage() {
     setRequestError(null);
     setValidationError(null);
     setAnalyzingStage(
-      !opts.targetReportId && opts.imageFile ? 'reading_image' : 'checking_indicators'
+      opts.targetReportId
+        ? 'matching_knowledge'
+        : opts.imageFile
+          ? 'multimodal_analyzing'
+          : 'checking_indicators'
     );
     setPhase('analyzing');
 
-    let reportId = opts.targetReportId;
-    let verifiedRedacted = opts.initialRedactedText;
+    const reportId = opts.targetReportId;
+    const verifiedRedacted = opts.initialRedactedText;
 
     try {
-      let submissionPayload = opts.userTextSnapshot;
+      const analyzed = reportId
+        ? await apiClient.analyzeReport<ReporterReportDetail>(reportId, controller.signal)
+        : await apiClient.submitProtectMultimodal({
+            text: opts.userTextSnapshot,
+            imageFile: opts.imageFile,
+            syntheticConfirmed: true,
+            idempotencyKey,
+            signal: controller.signal,
+          });
 
-      if (!reportId) {
-        if (opts.imageFile) {
-          // Stage 1: Validate image, strip EXIF in RAM, extract text & check prohibited secrets on backend
-          const extractRes = await apiClient.extractImageText(
-            opts.imageFile,
-            true,
-            controller.signal
-          );
-          if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-
-          if (extractRes.truncated) {
-            setValidationError(
-              `Nội dung chữ trong ảnh vượt quá giới hạn ${MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự nên không thể phân tích trọn vẹn mà không bị cắt bớt. Vui lòng cắt ảnh chụp gọn hơn hoặc dán đoạn hội thoại trọng tâm.`
-            );
-            setPhase('input');
-            return;
-          }
-
-          const combined = composeMultimodalPayload(
-            opts.userTextSnapshot,
-            extractRes.extractedText,
-            MAX_PROTECT_TEXT_LENGTH
-          );
-          if (!combined.ok) {
-            setValidationError(combined.errorMessage);
-            setPhase('input');
-            return;
-          }
-          submissionPayload = combined.payloadText;
-        } else {
-          const textOnly = composeMultimodalPayload(
-            opts.userTextSnapshot,
-            null,
-            MAX_PROTECT_TEXT_LENGTH
-          );
-          if (!textOnly.ok) {
-            setValidationError(textOnly.errorMessage);
-            setPhase('input');
-            return;
-          }
-          submissionPayload = textOnly.payloadText;
-        }
-
-        // Stage 2: Create report ONLY after image extraction & prohibited-content validation succeed
-        setAnalyzingStage('checking_indicators');
-        const created = await apiClient.submitReport(
-          submissionPayload,
-          idempotencyKey,
-          controller.signal
-        );
-        if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-        reportId = created.reportId;
-        verifiedRedacted = created.sourceTextRedacted;
-        setDraftPendingReportId(reportId);
-        setDraftRedactedText(created.sourceTextRedacted);
-      }
-
-      // Stage 3: Execute Protect analysis & approved knowledge matching
-      setAnalyzingStage('matching_knowledge');
-      const analyzed = await apiClient.analyzeReport<ReporterReportDetail>(
-        reportId,
-        controller.signal
-      );
       if (seq !== requestSeqRef.current || controller.signal.aborted) return;
 
       const safe = toSafeProtectResult(analyzed);
@@ -399,15 +347,17 @@ export function ProtectPage() {
     } catch (err) {
       if (isAbortError(err) || seq !== requestSeqRef.current) return;
       const mapped = mapProtectError(err);
-      if (reportId) {
+      if (reportId || mapped.retryable) {
         // Never leak raw input into sourceTextRedacted on error: use server-verified redacted text only.
         setIsHistoricalResult(opts.historical);
         if (!opts.historical) {
           setSubmittedUserTextSnapshot(opts.userTextSnapshot);
-          setDraftPendingReportId(reportId);
+          if (reportId) {
+            setDraftPendingReportId(reportId);
+          }
         }
         setResult({
-          reportId,
+          reportId: reportId ?? '',
           status: 'failed',
           sourceTextRedacted: verifiedRedacted ?? '',
           hasVerifiedRedactedSource: verifiedRedacted !== null,
@@ -421,7 +371,7 @@ export function ProtectPage() {
         setPhase('result');
         void refreshHistory();
       } else {
-        // Extraction or pre-submit validation failed: ZERO report created, preserve valid user input cleanly.
+        // Pre-submit validation, unreadable image, or prohibited secret rejected: ZERO report created, preserve valid user input cleanly.
         setRequestError(mapped);
         setPhase('input');
       }
@@ -490,7 +440,7 @@ export function ProtectPage() {
 
   const handleRetryAnalyze = async () => {
     if (phase === 'analyzing' || submittingLockRef.current || !session) return;
-    if (isHistoricalResult && result) {
+    if (isHistoricalResult && result && result.reportId) {
       await runUnifiedAnalysisFlow({
         targetReportId: result.reportId,
         userTextSnapshot: '',
@@ -502,12 +452,11 @@ export function ProtectPage() {
       return;
     }
 
-    const targetId = result?.reportId ?? draftPendingReportId;
-    if (!targetId) return;
+    const targetId = (result?.reportId || draftPendingReportId) || null;
     await runUnifiedAnalysisFlow({
       targetReportId: targetId,
       userTextSnapshot: submittedUserTextSnapshot || text,
-      imageFile: null, // Report already created; retry only calls analyzeReport without re-extracting image!
+      imageFile: targetId ? null : imageEnabled ? selectedImageFile : null,
       initialRedactedText: draftRedactedText,
       historical: false,
     });

@@ -49,6 +49,7 @@ export interface IndicatorEvidence {
   spanStart: number | null;
   spanLength: number | null;
   groundedInSource: boolean;
+  evidenceSource?: 'user_text' | 'image_text' | null;
 }
 
 export interface ExtractionSchema {
@@ -60,6 +61,10 @@ export interface ExtractionSchema {
   indicators: IndicatorEvidence[];
   exclusions: string[];
   unknowns: string[];
+  inputModality?: string | null;
+  visualObservations?: string[] | null;
+  imageUnreadable?: boolean | null;
+  imagePartialRead?: boolean | null;
 }
 
 export interface ExclusionCheck {
@@ -92,6 +97,9 @@ export interface ReporterAssessment {
   knowledgeStatus: KnowledgeStatus;
   patternCitations: PatternCitationPublic[];
   advice: string[];
+  visualObservations?: string[] | null;
+  inputModality?: string | null;
+  imagePartialRead?: boolean | null;
 }
 
 export interface AnalystAssessment {
@@ -109,6 +117,9 @@ export interface AnalystAssessment {
   embeddingModel: string | null;
   durationMs: number | null;
   completedAt: string;
+  visualObservations?: string[] | null;
+  inputModality?: string | null;
+  imagePartialRead?: boolean | null;
 }
 
 export interface VerifiedEntity {

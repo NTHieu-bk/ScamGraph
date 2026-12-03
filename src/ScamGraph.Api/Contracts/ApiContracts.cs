@@ -47,7 +47,8 @@ public sealed record IndicatorEvidenceDto(
     string Quote,
     int? SpanStart,
     int? SpanLength,
-    bool GroundedInSource);
+    bool GroundedInSource,
+    string? EvidenceSource = null);
 
 public sealed record ExtractionSchemaDto(
     string SchemaVersion,
@@ -57,7 +58,11 @@ public sealed record ExtractionSchemaDto(
     IReadOnlyList<string> BehaviorSteps,
     IReadOnlyList<IndicatorEvidenceDto> Indicators,
     IReadOnlyList<string> Exclusions,
-    IReadOnlyList<string> Unknowns);
+    IReadOnlyList<string> Unknowns,
+    string? InputModality = null,
+    IReadOnlyList<string>? VisualObservations = null,
+    bool? ImageUnreadable = null,
+    bool? ImagePartialRead = null);
 
 public sealed record ExclusionCheckDto(
     string Condition,
@@ -91,7 +96,10 @@ public sealed record ReporterAssessmentDto(
     IReadOnlyList<string> Unknowns,
     string KnowledgeStatus,
     IReadOnlyList<PatternCitationPublicDto> PatternCitations,
-    IReadOnlyList<string> Advice);
+    IReadOnlyList<string> Advice,
+    IReadOnlyList<string>? VisualObservations = null,
+    string? InputModality = null,
+    bool? ImagePartialRead = null);
 
 public sealed record AnalystAssessmentDto(
     Guid AnalysisId,
@@ -107,7 +115,10 @@ public sealed record AnalystAssessmentDto(
     string? LlmModel,
     string? EmbeddingModel,
     long? DurationMs,
-    DateTimeOffset CompletedAt);
+    DateTimeOffset CompletedAt,
+    IReadOnlyList<string>? VisualObservations = null,
+    string? InputModality = null,
+    bool? ImagePartialRead = null);
 
 public sealed record VerifiedEntityDto(
     Guid EntityId,

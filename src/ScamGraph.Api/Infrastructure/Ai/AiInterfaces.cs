@@ -3,7 +3,17 @@ using ScamGraph.Api.Contracts;
 
 namespace ScamGraph.Api.Infrastructure.Ai;
 
-public sealed record RawIndicatorCandidate(string Kind, string Quote);
+public sealed record RawIndicatorCandidate(string Kind, string Quote, string? Source = null);
+
+public sealed record MultimodalImageAttachment(
+    byte[] CleanBytes,
+    string MimeType,
+    int Width,
+    int Height);
+
+public sealed record MultimodalExtractionInput(
+    string? UserProvidedText,
+    MultimodalImageAttachment? Image);
 
 public sealed record ExtractionAiPayload(
     string SchemaVersion,
@@ -13,7 +23,11 @@ public sealed record ExtractionAiPayload(
     IReadOnlyList<string> BehaviorSteps,
     IReadOnlyList<RawIndicatorCandidate> Indicators,
     IReadOnlyList<string> Exclusions,
-    IReadOnlyList<string> Unknowns);
+    IReadOnlyList<string> Unknowns,
+    string? ObservedImageText = null,
+    IReadOnlyList<string>? VisualObservations = null,
+    bool? ImageUnreadable = null,
+    bool? ImagePartialRead = null);
 
 public sealed record ExtractionAiResult(
     ExtractionAiPayload Payload,
@@ -90,6 +104,7 @@ public sealed record PatternDraftAiResult(
 public interface IExtractionService
 {
     Task<ExtractionAiResult> ExtractAsync(string redactedText, CancellationToken ct);
+    Task<ExtractionAiResult> ExtractMultimodalAsync(MultimodalExtractionInput input, CancellationToken ct);
 }
 
 public interface IEmbeddingService

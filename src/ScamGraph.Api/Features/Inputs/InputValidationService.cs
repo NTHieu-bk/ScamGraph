@@ -11,7 +11,7 @@ public sealed record ValidatedCleanImage(
 
 /// <summary>
 /// Validates PNG/JPEG uploads strictly before full decode (magic bytes, header dimensions, <= 2 MiB, <= 4096px, <= 12 MP, single frame)
-/// and re-encodes in bounded memory to strip EXIF/XMP/ICC metadata with zero disk persistence.
+/// with bounded decoding concurrency and complete decode validation, re-encoding in RAM to strip EXIF/XMP/ICC metadata with zero disk persistence.
 /// </summary>
 public sealed class InputValidationService
 {
@@ -19,10 +19,58 @@ public sealed class InputValidationService
     public const int MaxRequestBodyBytes = MaxImageFileBytes + 65_536; // 2 MiB + 64 KiB multipart overhead
     public const int MaxDimension = 4096;
     public const long MaxPixelCount = 12_000_000;
+    public const int MaxConcurrentImageDecodes = 2;
 
     private static readonly byte[] PngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private readonly SemaphoreSlim _decodeSemaphore = new(MaxConcurrentImageDecodes, MaxConcurrentImageDecodes);
+
+    public async Task<ValidatedCleanImage> ValidateAndStripMetadataAsync(
+        byte[] rawBytes,
+        string? declaredContentType,
+        CancellationToken ct)
+    {
+        var acquired = await _decodeSemaphore.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        if (!acquired)
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status503ServiceUnavailable,
+                "IMAGE_DECODE_BUSY",
+                "Hệ thống đang xử lý nhiều ảnh đồng thời",
+                "Vui lòng thử lại sau vài giây.");
+        }
+
+        try
+        {
+            return ValidateAndStripMetadataCore(rawBytes, declaredContentType);
+        }
+        finally
+        {
+            _decodeSemaphore.Release();
+        }
+    }
 
     public ValidatedCleanImage ValidateAndStripMetadata(byte[] rawBytes, string? declaredContentType)
+    {
+        if (!_decodeSemaphore.Wait(TimeSpan.FromSeconds(10)))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status503ServiceUnavailable,
+                "IMAGE_DECODE_BUSY",
+                "Hệ thống đang xử lý nhiều ảnh đồng thời",
+                "Vui lòng thử lại sau vài giây.");
+        }
+
+        try
+        {
+            return ValidateAndStripMetadataCore(rawBytes, declaredContentType);
+        }
+        finally
+        {
+            _decodeSemaphore.Release();
+        }
+    }
+
+    private static ValidatedCleanImage ValidateAndStripMetadataCore(byte[] rawBytes, string? declaredContentType)
     {
         if (rawBytes is null || rawBytes.Length == 0)
         {
@@ -123,17 +171,17 @@ public sealed class InputValidationService
                 $"Ảnh tối đa {MaxDimension}×{MaxDimension} pixel và tổng số điểm ảnh ≤ {MaxPixelCount:N0} (12 MP).");
         }
 
-        // Decode into bounded RGBA8888 bitmap & re-encode cleanly to strip all EXIF/XMP/ICC/comment chunks
+        // Decode into bounded RGBA8888 bitmap & re-encode cleanly to strip all EXIF/XMP/ICC/comment chunks (complete decode strictly required)
         var targetInfo = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
         using var bitmap = new SKBitmap(targetInfo);
         var decodeResult = codec.GetPixels(targetInfo, bitmap.GetPixels());
-        if (decodeResult is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
+        if (decodeResult != SKCodecResult.Success)
         {
             throw new ApiProblemException(
                 StatusCodes.Status422UnprocessableEntity,
                 "INVALID_IMAGE",
                 "Giải mã pixel ảnh thất bại",
-                "Tệp ảnh bị lỗi cấu trúc trong phần dữ liệu điểm ảnh.");
+                "Tệp ảnh bị hỏng, cắt cụt hoặc lỗi cấu trúc trong phần dữ liệu điểm ảnh.");
         }
 
         using var image = SKImage.FromBitmap(bitmap);

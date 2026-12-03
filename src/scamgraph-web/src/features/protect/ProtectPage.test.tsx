@@ -130,6 +130,16 @@ function makeDetail(
                   ]
                 : [],
             advice: ['Không chuyển khoản phí xác minh qua tài khoản cá nhân lạ.'],
+            visualObservations:
+              riskLevel === 'suspicious' && sourceText.includes(IMAGE_CONTENT_MARKER)
+                ? ['Ảnh chụp mô phỏng khung tin nhắn hỗ trợ khách hàng (không xác thực danh tính thương hiệu).']
+                : [],
+            inputModality: sourceText.includes(USER_CONTEXT_MARKER)
+              ? 'text_and_image'
+              : sourceText.includes(IMAGE_CONTENT_MARKER)
+                ? 'image_only'
+                : 'text_only',
+            imagePartialRead: false,
           },
   };
 }
@@ -237,7 +247,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
   });
 
   it('enforces unchecked synthetic consent and 4000-character limit before calling API (Text-only)', async () => {
-    const submitSpy = vi.spyOn(apiClient, 'submitReport');
+    const submitSpy = vi.spyOn(apiClient, 'submitProtectMultimodal');
     renderProtect();
 
     const checkbox = screen.getByRole('checkbox') as HTMLInputElement;
@@ -257,71 +267,59 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     expect(submitSpy).not.toHaveBeenCalled();
   });
 
-  it('supports Image-only single-submit via file selection with zero OCR review screen, image provenance notice, and no full raw transcript dump', async () => {
+  it('supports Image-only single native multimodal submit with zero OCR call, external provider notice, separate visualObservations, and no full raw transcript dump', async () => {
     const extractedContent =
       'Người gửi tự xưng CSKH thông báo hoàn tiền đơn hàng lỗi và yêu cầu chuyển phí xác minh tới DEMO_ACCOUNT_IMG_01.';
     const combinedText = `${IMAGE_CONTENT_MARKER}\n${extractedContent}`;
 
-    let resolveExtract!: (val: {
-      sourceType: string;
-      extractedText: string;
-      requiresUserReview: boolean;
-      warnings: string[];
-      truncated: boolean;
-    }) => void;
-    const extractSpy = vi.spyOn(apiClient, 'extractImageText').mockImplementationOnce(
-      () => new Promise((res) => { resolveExtract = res; })
+    let resolveSubmit!: (val: ReporterReportDetail) => void;
+    const legacyExtractSpy = vi.spyOn(apiClient, 'extractImageText');
+    const multimodalSpy = vi.spyOn(apiClient, 'submitProtectMultimodal').mockImplementationOnce(
+      () => new Promise((res) => { resolveSubmit = res; })
     );
-    const submitSpy = vi.spyOn(apiClient, 'submitReport').mockResolvedValueOnce({
-      reportId: 'rep-img-1',
-      status: 'pending',
-      sourceTextRedacted: combinedText,
-      redactedPlaceholders: {},
-      createdAt: new Date().toISOString(),
-    });
-    const analyzeSpy = vi
-      .spyOn(apiClient, 'analyzeReport')
-      .mockResolvedValueOnce(makeDetail('suspicious', 'analyzed', 'rep-img-1', 'active', combinedText));
 
     renderProtect();
 
     // Selecting image must NOT call provider yet!
     const fileInput = screen.getByTestId('protect-image-file-input') as HTMLInputElement;
-    fireEvent.change(fileInput, { target: { files: [makeFakePng('scam-shot.png')] } });
+    const pngFile = makeFakePng('scam-shot.png');
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
 
     expect(screen.getByTestId('composer-image-preview')).toBeInTheDocument();
     expect(screen.getByText('scam-shot.png')).toBeInTheDocument();
-    expect(extractSpy).not.toHaveBeenCalled();
-    expect(submitSpy).not.toHaveBeenCalled();
+    expect(legacyExtractSpy).not.toHaveBeenCalled();
+    expect(multimodalSpy).not.toHaveBeenCalled();
 
-    // Consent copy updates to explicit single-submit image authorization
-    expect(screen.getByText(/đồng ý để AI đọc ảnh, phân tích nội dung được trích xuất/i)).toBeInTheDocument();
+    // Consent & notice explicitly disclose external AI provider transmission and non-complete pre-send visual scan
+    expect(screen.getByText(/gửi tới nhà cung cấp AI bên ngoài để phân tích/i)).toBeInTheDocument();
+    expect(screen.getByTestId('composer-external-provider-notice')).toHaveTextContent(/không thể quét trước toàn bộ nội dung nhạy cảm/i);
 
     // Submit without typing any text (Image-only)
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByTestId('composer-submit-button'));
 
     expect(await screen.findByText(/ScamGraph đang kiểm tra nội dung của bạn\.\.\./i)).toBeInTheDocument();
-    expect(screen.getByTestId('protect-analyzing-stage')).toHaveTextContent('Đang đọc nội dung ảnh...');
+    expect(screen.getByTestId('protect-analyzing-stage')).toHaveTextContent(/phân tích hình ảnh/i);
     expect(screen.queryByTestId('extracted-text-review')).not.toBeInTheDocument();
 
-    resolveExtract({
-      sourceType: 'image',
-      extractedText: extractedContent,
-      requiresUserReview: true,
-      warnings: ['REVIEW_EXTRACTED_TEXT'],
-      truncated: false,
-    });
+    resolveSubmit(makeDetail('suspicious', 'analyzed', 'rep-img-1', 'active', combinedText));
 
     expect(await screen.findByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeInTheDocument();
-    expect(extractSpy).toHaveBeenCalledTimes(1);
-    expect(submitSpy).toHaveBeenCalledTimes(1);
-    expect(submitSpy).toHaveBeenCalledWith(combinedText, expect.any(String), expect.any(AbortSignal));
-    expect(analyzeSpy).toHaveBeenCalledTimes(1);
+    expect(legacyExtractSpy).not.toHaveBeenCalled();
+    expect(multimodalSpy).toHaveBeenCalledTimes(1);
+    expect(multimodalSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: '',
+        imageFile: pngFile,
+        syntheticConfirmed: true,
+        idempotencyKey: expect.any(String),
+      })
+    );
 
-    // Provenance wording distinguishes AI-read image evidence
-    expect(screen.getByTestId('image-evidence-provenance-note')).toHaveTextContent(/AI tự động đọc từ ảnh/i);
-    expect(screen.getAllByText(/AI đọc từ ảnh chụp màn hình/i).length).toBeGreaterThanOrEqual(1);
+    // Provenance wording distinguishes AI-read image evidence & renders visualObservations separately
+    expect(screen.getByTestId('image-evidence-provenance-note')).toHaveTextContent(/chưa qua người dùng xác nhận/i);
+    expect(screen.getByTestId('visual-observations-box')).toHaveTextContent(/không phải trích dẫn văn bản/i);
+    expect(screen.getAllByText(/AI đọc từ văn bản trong ảnh/i).length).toBeGreaterThanOrEqual(1);
 
     // Details accordion must NOT display full raw extracted transcript
     fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết phân tích/i }));
@@ -329,41 +327,37 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     expect(document.body.textContent).not.toContain('DEMO_ACCOUNT_IMG_01');
   });
 
-  it('supports Text + Image combined input preserving both user question and image content without overwriting', async () => {
+  it('supports Text + Image single native multimodal submit sending user text and image together in ONE request', async () => {
     const userQuestion = 'Tin nhắn trong ảnh này có phải lừa đảo không?';
     const imageTranscript =
       'Tổng đài thông báo hoàn tiền đơn hàng và buộc nộp phí xác minh tới DEMO_ACCOUNT_IMG_02.';
     const expectedCombined = `${USER_CONTEXT_MARKER}\n${userQuestion}\n\n${IMAGE_CONTENT_MARKER}\n${imageTranscript}`;
 
-    vi.spyOn(apiClient, 'extractImageText').mockResolvedValueOnce({
-      sourceType: 'image',
-      extractedText: imageTranscript,
-      requiresUserReview: true,
-      warnings: [],
-      truncated: false,
-    });
-    const submitSpy = vi.spyOn(apiClient, 'submitReport').mockResolvedValueOnce({
-      reportId: 'rep-comb-1',
-      status: 'pending',
-      sourceTextRedacted: expectedCombined,
-      redactedPlaceholders: {},
-      createdAt: new Date().toISOString(),
-    });
-    vi.spyOn(apiClient, 'analyzeReport').mockResolvedValueOnce(
+    const legacyExtractSpy = vi.spyOn(apiClient, 'extractImageText');
+    const multimodalSpy = vi.spyOn(apiClient, 'submitProtectMultimodal').mockResolvedValueOnce(
       makeDetail('suspicious', 'analyzed', 'rep-comb-1', 'active', expectedCombined)
     );
 
     renderProtect();
 
+    const pngFile = makeFakePng('combined.png');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: userQuestion } });
     fireEvent.change(screen.getByTestId('protect-image-file-input'), {
-      target: { files: [makeFakePng('combined.png')] },
+      target: { files: [pngFile] },
     });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByTestId('composer-submit-button'));
 
     expect(await screen.findByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeInTheDocument();
-    expect(submitSpy).toHaveBeenCalledWith(expectedCombined, expect.any(String), expect.any(AbortSignal));
+    expect(legacyExtractSpy).not.toHaveBeenCalled();
+    expect(multimodalSpy).toHaveBeenCalledTimes(1);
+    expect(multimodalSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: userQuestion,
+        imageFile: pngFile,
+        syntheticConfirmed: true,
+      })
+    );
 
     // Details accordion shows only user context, NOT full raw OCR transcript
     fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết phân tích/i }));
@@ -372,15 +366,15 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     expect(detailsBox.textContent).not.toContain('DEMO_ACCOUNT_IMG_02');
   });
 
-  it('rejects combined length > 4000 without silent truncation and creates zero reports', async () => {
-    vi.spyOn(apiClient, 'extractImageText').mockResolvedValueOnce({
-      sourceType: 'image',
-      extractedText: 'B'.repeat(3950),
-      requiresUserReview: true,
-      warnings: [],
-      truncated: false,
-    });
-    const submitSpy = vi.spyOn(apiClient, 'submitReport');
+  it('handles backend TEXT_TOO_LONG on combined multimodal input without creating reports and preserves user input', async () => {
+    vi.spyOn(apiClient, 'submitProtectMultimodal').mockRejectedValueOnce(
+      new ApiClientError({
+        title: 'Quá dài',
+        status: 422,
+        detail: 'Tổng độ dài mô tả và văn bản đọc từ ảnh vượt giới hạn 4.000 ký tự.',
+        code: 'TEXT_TOO_LONG',
+      })
+    );
 
     renderProtect();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'C'.repeat(100) } });
@@ -390,8 +384,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByTestId('composer-submit-button'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/vượt quá giới hạn 4\.000 ký tự/i);
-    expect(submitSpy).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/4\.000 ký tự/i);
     // Preserves valid input cleanly
     expect(screen.getByRole('textbox')).toHaveValue('C'.repeat(100));
     expect(screen.getByTestId('composer-image-preview')).toBeInTheDocument();
@@ -440,7 +433,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
   });
 
   it('handles unreadable image without creating a report or falling back to text-only, preserving user input', async () => {
-    vi.spyOn(apiClient, 'extractImageText').mockRejectedValueOnce(
+    vi.spyOn(apiClient, 'submitProtectMultimodal').mockRejectedValueOnce(
       new ApiClientError({
         title: 'Unreadable',
         status: 422,
@@ -448,7 +441,6 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
         code: 'IMAGE_UNREADABLE',
       })
     );
-    const submitSpy = vi.spyOn(apiClient, 'submitReport');
 
     renderProtect();
     fireEvent.change(screen.getByRole('textbox'), {
@@ -461,17 +453,15 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     fireEvent.click(screen.getByTestId('composer-submit-button'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Không thể đọc rõ nội dung chữ trong ảnh/i);
-    expect(submitSpy).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox')).toHaveValue('Nhờ kiểm tra giúp ảnh chụp màn hình này.');
     expect(screen.getByTestId('composer-image-preview')).toBeInTheDocument();
   });
 
-  it('rejects prohibited secrets (user text or extracted image text) without creating reports or echoing secret digits', async () => {
-    const extractSpy = vi.spyOn(apiClient, 'extractImageText');
-    const submitSpy = vi.spyOn(apiClient, 'submitReport');
+  it('rejects prohibited secrets (user text or AI-observed image text) without creating reports or echoing secret digits', async () => {
+    const multimodalSpy = vi.spyOn(apiClient, 'submitProtectMultimodal');
 
     renderProtect();
-    // 1. User text containing OTP with image attached -> blocked before Vision provider call
+    // 1. User text containing OTP with image attached -> blocked client-side before provider call
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Mã OTP: 482910 nhờ kiểm tra.' } });
     fireEvent.change(screen.getByTestId('protect-image-file-input'), {
       target: { files: [makeFakePng('with-otp-text.png')] },
@@ -482,11 +472,10 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     const otpAlert = await screen.findByRole('alert');
     expect(otpAlert).toHaveTextContent(/nhạy cảm/i);
     expect(otpAlert.textContent).not.toContain('482910');
-    expect(extractSpy).not.toHaveBeenCalled();
-    expect(submitSpy).not.toHaveBeenCalled();
+    expect(multimodalSpy).not.toHaveBeenCalled();
 
-    // 2. Backend rejects prohibited secret inside extracted image text -> 0 report created
-    extractSpy.mockRejectedValueOnce(
+    // 2. Backend rejects prohibited secret inside AI-observed image text -> stays in input phase
+    multimodalSpy.mockRejectedValueOnce(
       new ApiClientError({
         title: 'Secret',
         status: 422,
@@ -498,38 +487,26 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     fireEvent.click(screen.getByTestId('composer-submit-button'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/OTP|nhạy cảm/i);
-    expect(submitSpy).not.toHaveBeenCalled();
   });
 
-  it('prevents duplicate submission and does not re-extract image or duplicate report when retrying failed analyze', async () => {
-    const extractSpy = vi.spyOn(apiClient, 'extractImageText').mockResolvedValue({
-      sourceType: 'image',
-      extractedText: 'Hoàn tiền đơn hàng lỗi, vui lòng chuyển phí xác minh.',
-      requiresUserReview: true,
-      warnings: [],
-      truncated: false,
-    });
-    const submitSpy = vi.spyOn(apiClient, 'submitReport').mockResolvedValue({
-      reportId: 'rep-retry-1',
-      status: 'pending',
-      sourceTextRedacted: `${IMAGE_CONTENT_MARKER}\nHoàn tiền đơn hàng lỗi, vui lòng chuyển phí xác minh.`,
-      redactedPlaceholders: {},
-      createdAt: new Date().toISOString(),
-    });
-    const analyzeSpy = vi
-      .spyOn(apiClient, 'analyzeReport')
-      .mockRejectedValueOnce(
-        new ApiClientError({ title: '503', status: 503, detail: 'Timeout', code: 'AI_PROVIDER_TIMEOUT' })
-      )
-      .mockResolvedValueOnce(
-        makeDetail(
+  it('prevents duplicate submission and reuses the exact same Idempotency-Key when retrying after 503 failure', async () => {
+    const capturedKeys: string[] = [];
+    const multimodalSpy = vi
+      .spyOn(apiClient, 'submitProtectMultimodal')
+      .mockImplementationOnce(async (opts) => {
+        capturedKeys.push(opts.idempotencyKey);
+        throw new ApiClientError({ title: '503', status: 503, detail: 'Timeout', code: 'AI_PROVIDER_TIMEOUT' });
+      })
+      .mockImplementationOnce(async (opts) => {
+        capturedKeys.push(opts.idempotencyKey);
+        return makeDetail(
           'suspicious',
           'analyzed',
           'rep-retry-1',
           'active',
           `${IMAGE_CONTENT_MARKER}\nHoàn tiền đơn hàng lỗi, vui lòng chuyển phí xác minh.`
-        )
-      );
+        );
+      });
 
     renderProtect();
     fireEvent.change(screen.getByTestId('protect-image-file-input'), {
@@ -543,33 +520,23 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     fireEvent.click(submitBtn);
 
     expect(await screen.findByRole('heading', { name: 'Chưa thể kiểm tra' })).toBeInTheDocument();
-    expect(extractSpy).toHaveBeenCalledTimes(1);
-    expect(submitSpy).toHaveBeenCalledTimes(1);
-    expect(analyzeSpy).toHaveBeenCalledTimes(1);
+    expect(multimodalSpy).toHaveBeenCalledTimes(1);
 
-    // Retry must call ONLY analyzeReport on existing reportId (no second extract, no duplicate report!)
+    // Retry reuses exact same Idempotency-Key (zero duplicate reports!)
     fireEvent.click(screen.getByRole('button', { name: /Thử kiểm tra lại/i }));
     expect(await screen.findByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeInTheDocument();
-    expect(extractSpy).toHaveBeenCalledTimes(1);
-    expect(submitSpy).toHaveBeenCalledTimes(1);
-    expect(analyzeSpy).toHaveBeenCalledTimes(2);
-    expect(analyzeSpy).toHaveBeenLastCalledWith('rep-retry-1', expect.any(AbortSignal));
+    expect(multimodalSpy).toHaveBeenCalledTimes(2);
+    expect(capturedKeys).toHaveLength(2);
+    expect(capturedKeys[0]).toBe(capturedKeys[1]);
   });
 
   it('transitions Input -> Analyzing -> Result, localizes jargon, hides PAT code into accordion & strips privacy leaks', async () => {
-    let resolveAnalyze!: (val: ReporterReportDetail) => void;
-    const analyzePromise = new Promise<ReporterReportDetail>((res) => {
-      resolveAnalyze = res;
+    let resolveSubmit!: (val: ReporterReportDetail) => void;
+    const submitPromise = new Promise<ReporterReportDetail>((res) => {
+      resolveSubmit = res;
     });
 
-    vi.spyOn(apiClient, 'submitReport').mockResolvedValue({
-      reportId: 'rep-100',
-      status: 'pending',
-      sourceTextRedacted: '[DỮ LIỆU GIẢ LẬP] Chuyển phí xác minh hoàn tiền tới DEMO_ACCOUNT_REFUND_01.',
-      redactedPlaceholders: {},
-      createdAt: new Date().toISOString(),
-    });
-    vi.spyOn(apiClient, 'analyzeReport').mockReturnValue(analyzePromise);
+    vi.spyOn(apiClient, 'submitProtectMultimodal').mockReturnValueOnce(submitPromise);
 
     renderProtect();
 
@@ -581,7 +548,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     expect(screen.getByText(/Trong lúc này, bạn chưa nên thực hiện giao dịch\./i)).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
-    resolveAnalyze({
+    resolveSubmit({
       ...makeDetail(
         'suspicious',
         'analyzed',
@@ -629,15 +596,8 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     }
   });
 
-  it('uses server-verified redacted text on 503 failure and hides raw input if redaction missing', async () => {
-    vi.spyOn(apiClient, 'submitReport').mockResolvedValue({
-      reportId: 'rep-red',
-      status: 'pending',
-      sourceTextRedacted: '[DỮ LIỆU GIẢ LẬP] Gọi tới [PHONE_REDACTED] ngay.',
-      redactedPlaceholders: { phone: 1 },
-      createdAt: new Date().toISOString(),
-    });
-    vi.spyOn(apiClient, 'analyzeReport').mockRejectedValueOnce(
+  it('hides raw unredacted input on 503 failure when server-verified redaction is unavailable', async () => {
+    vi.spyOn(apiClient, 'submitProtectMultimodal').mockRejectedValueOnce(
       new ApiClientError({
         title: 'Timeout',
         status: 503,
@@ -657,7 +617,7 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
     expect(await screen.findByRole('heading', { name: 'Chưa thể kiểm tra' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết phân tích/i }));
 
-    expect(await screen.findByText(/\[PHONE_REDACTED\]/)).toBeInTheDocument();
+    expect(await screen.findByText(/Chưa có bản lưu đã ẩn thông tin nhạy cảm/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('0909123456');
 
     render(
@@ -674,7 +634,6 @@ describe('ProtectPage & UnifiedProtectComposer (Multimodal AI Input + Regression
         }}
       />
     );
-    expect(screen.getByText(/Chưa có bản lưu đã ẩn thông tin nhạy cảm/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('0909999888');
   });
 

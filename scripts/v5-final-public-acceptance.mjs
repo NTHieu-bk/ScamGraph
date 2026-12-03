@@ -206,30 +206,45 @@ async function run() {
 
     await page.waitForTimeout(AI_PACING_MS);
 
-    // 5. Unified Multimodal Image Live Path: Attach PNG in unified composer -> Single-submit -> Protect result (2 paced AI calls)
+    // 5. Native Multimodal Chat Live Path: Attach PNG + user context in unified composer -> Single-submit /api/v1/protect/submit -> Protect result (0 legacy OCR calls!)
     try {
-      await page.goto(`${BASE_URL}/protect`, { waitUntil: 'networkidle' });
-      await page.getByTestId('protect-image-file-input').setInputFiles(FIXTURE_PNG);
-      await page.getByTestId('composer-image-preview').waitFor({ timeout: 10_000 });
-      await page.screenshot({ path: path.join(SHOT_DIR, '07-unified-composer-with-image.png'), fullPage: true });
-      report.screenshots.push('docs/screenshots/v5-final/07-unified-composer-with-image.png');
+      let legacyImageExtractCalls = 0;
+      let nativeProtectSubmitCalls = 0;
+      const reqListener = (req) => {
+        if (req.url().includes('/api/v1/inputs/image/extract')) legacyImageExtractCalls += 1;
+        if (req.url().includes('/api/v1/protect/submit')) nativeProtectSubmitCalls += 1;
+      };
+      page.on('request', reqListener);
+      try {
+        await page.goto(`${BASE_URL}/protect`, { waitUntil: 'networkidle' });
+        await page.getByTestId('protect-image-file-input').setInputFiles(FIXTURE_PNG);
+        await page.getByTestId('composer-image-preview').waitFor({ timeout: 10_000 });
+        await page.screenshot({ path: path.join(SHOT_DIR, '07-unified-composer-with-image.png'), fullPage: true });
+        report.screenshots.push('docs/screenshots/v5-final/07-unified-composer-with-image.png');
 
-      await page.getByRole('checkbox').check();
-      await page.getByTestId('composer-submit-button').click();
-      await page.locator('h1, h2').filter({ hasText: /Khoan chuyển tiền!|Cần kiểm tra thêm/ }).first().waitFor({ timeout: 75_000 });
-      const protectHeadingFromImage = await page.locator('h1, h2').first().innerText();
-      await page.screenshot({ path: path.join(SHOT_DIR, '08-protect-result-from-image.png'), fullPage: true });
-      report.screenshots.push('docs/screenshots/v5-final/08-protect-result-from-image.png');
+        await page.getByRole('checkbox').check();
+        await page.getByTestId('composer-submit-button').click();
+        await page.locator('h1, h2').filter({ hasText: /Khoan chuyển tiền!|Cần kiểm tra thêm/ }).first().waitFor({ timeout: 75_000 });
+        const protectHeadingFromImage = await page.locator('h1, h2').first().innerText();
+        await page.screenshot({ path: path.join(SHOT_DIR, '08-protect-result-from-image.png'), fullPage: true });
+        report.screenshots.push('docs/screenshots/v5-final/08-protect-result-from-image.png');
 
-      recordCheck(report, 'm5_image_extract_and_protect_live', 'PASS', {
-        singleSubmitUnifiedFlow: true,
-        protectHeading: protectHeadingFromImage,
-      });
+        assert(nativeProtectSubmitCalls >= 1, 'Expected at least 1 call to /api/v1/protect/submit');
+        assert(legacyImageExtractCalls === 0, `Expected 0 legacy /api/v1/inputs/image/extract calls, got ${legacyImageExtractCalls}`);
+
+        recordCheck(report, 'm5_native_multimodal_protect_live', 'PASS', {
+          nativeMultimodalSubmitEndpoint: '/api/v1/protect/submit',
+          legacyImageExtractCalls,
+          protectHeading: protectHeadingFromImage,
+        });
+      } finally {
+        page.off('request', reqListener);
+      }
     } catch (err) {
       const alertText = await page.locator('[role="alert"]').allInnerTexts().catch(() => []);
       const joined = `${err?.message || err} ${alertText.join(' ')}`;
       const status = isQuotaErrorText(joined) ? 'BLOCKED_BY_QUOTA' : 'FAIL';
-      recordCheck(report, 'm5_image_extract_and_protect_live', status, { error: joined.slice(0, 260) });
+      recordCheck(report, 'm5_native_multimodal_protect_live', status, { error: joined.slice(0, 260) });
       if (status === 'FAIL') report.overallStatus = 'FAIL';
     }
 

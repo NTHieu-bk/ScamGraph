@@ -131,6 +131,7 @@ public sealed class QuotaAndConcurrencyGuard
     private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _workspaceDiscoveryScans = new();
     private readonly ConcurrentDictionary<Guid, byte> _discoveryScanInFlight = new();
     private readonly ConcurrentDictionary<Guid, byte> _discoveryDraftInFlight = new();
+    private readonly ConcurrentDictionary<string, byte> _protectSubmitInFlight = new(StringComparer.Ordinal);
     private readonly Lock _globalLock = new();
     private DateOnly _globalBudgetDay = DateOnly.FromDateTime(DateTime.UtcNow);
     private int _globalDailyRequestsUsed;
@@ -438,6 +439,21 @@ public sealed class QuotaAndConcurrencyGuard
         }
 
         return new KeyReleaseHandle<Guid>(_discoveryDraftInFlight, candidateId);
+    }
+
+    public IDisposable AcquireProtectSubmitSingleFlight(Guid workspaceId, Guid reporterSubjectId, string idempotencyKey)
+    {
+        var compositeKey = $"{workspaceId:N}:{reporterSubjectId:N}:{idempotencyKey}";
+        if (!_protectSubmitInFlight.TryAdd(compositeKey, 0))
+        {
+            throw new ApiProblemException(
+                StatusCodes.Status409Conflict,
+                "ANALYSIS_ALREADY_IN_FLIGHT",
+                "Đang có lượt phân tích chạy cho yêu cầu này",
+                "Vui lòng đợi lượt kiểm tra hiện tại hoàn tất trước khi gửi lại.");
+        }
+
+        return new KeyReleaseHandle<string>(_protectSubmitInFlight, compositeKey);
     }
 
     private void RollDayIfNeeded()

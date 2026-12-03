@@ -17,6 +17,7 @@ export const IMAGE_CONTENT_MARKER = '[NỘI DUNG AI ĐỌC TỪ ẢNH]';
 const ACCEPTED_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg']);
 
 export type ProtectAnalyzingStage =
+  | 'multimodal_analyzing'
   | 'reading_image'
   | 'checking_indicators'
   | 'matching_knowledge'
@@ -216,6 +217,8 @@ export function isIndicatorFromImage(
   indicator: IndicatorEvidence,
   provenance: ParsedSourceProvenance
 ): boolean {
+  if (indicator.evidenceSource === 'image_text') return true;
+  if (indicator.evidenceSource === 'user_text') return false;
   if (provenance.origin === 'image_extracted') return true;
   if (provenance.origin === 'user_text') return false;
   if (indicator.spanStart !== null && provenance.imageSectionStart !== null) {
@@ -279,6 +282,9 @@ export interface SafeProtectResult {
     knowledgeStatus: KnowledgeStatus;
     patternCitations: PatternCitationPublic[];
     advice: string[];
+    visualObservations: string[];
+    inputModality: string | null;
+    imagePartialRead: boolean;
   } | null;
 }
 
@@ -336,6 +342,11 @@ export function toSafeProtectResult(detail: ReporterReportDetail): SafeProtectRe
             }))
           : [],
         advice: Array.isArray(detail.assessment.advice) ? detail.assessment.advice : [],
+        visualObservations: Array.isArray(detail.assessment.visualObservations)
+          ? detail.assessment.visualObservations.filter((v) => typeof v === 'string' && v.trim().length > 0)
+          : [],
+        inputModality: detail.assessment.inputModality ?? null,
+        imagePartialRead: Boolean(detail.assessment.imagePartialRead),
       }
     : null;
 
@@ -513,6 +524,7 @@ const INDICATOR_KIND_MAP: Record<string, { label: string; isNeutralMention: bool
   phone: { label: 'Số liên hệ được đề cập', isNeutralMention: true },
   contact: { label: 'Thông tin liên hệ được đề cập', isNeutralMention: true },
   sender_real_identity: { label: 'Danh tính người gửi', isNeutralMention: true },
+  user_context_cue: { label: 'Chi tiết từ ngữ cảnh bạn mô tả', isNeutralMention: true },
 };
 
 function looksLikeTechnicalToken(value: string): boolean {
@@ -544,6 +556,8 @@ export function localizeIndicatorKind(kind: string): { label: string; isNeutralM
 const UNKNOWN_OR_CONDITION_MAP: Record<string, string> = {
   sender_real_identity: 'Chưa xác thực được danh tính thực sự của người gửi.',
   sender_identity: 'Chưa xác thực được danh tính thực sự của người gửi.',
+  brand_authenticity_unverified:
+    'Chưa thể xác thực tính chính danh của thương hiệu, logo hoặc đơn vị xuất hiện trong ảnh.',
   untrusted_instruction_like_text_ignored:
     'Một số câu có dạng mệnh lệnh bất thường trong văn bản đã được bỏ qua để bảo đảm an toàn.',
   no_fee_or_secret_requested_official_notice:
@@ -792,7 +806,8 @@ export function mapProtectError(err: unknown): MappedProtectError {
       code === 'AI_UNAVAILABLE' ||
       code === 'AI_SCHEMA_INVALID' ||
       code === 'AI_INVALID_SCHEMA' ||
-      code === 'CONCURRENCY_LIMIT'
+      code === 'CONCURRENCY_LIMIT' ||
+      code === 'IMAGE_DECODE_BUSY'
     ) {
       return {
         status,
