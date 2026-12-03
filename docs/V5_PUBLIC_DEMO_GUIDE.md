@@ -17,13 +17,14 @@
 
 ---
 
-## Cách 2 — Tự Kiểm tra Tin nhắn hoặc Ảnh chụp Màn hình
+## Cách 2 — Tự Kiểm tra Tin nhắn hoặc Ảnh chụp Màn hình (Khung Nhập Thống Nhất)
 
-1. Tại **`https://scamgraph-v5.onrender.com/protect`**, chọn tab **`Văn bản`** (hoặc bấm nhanh một tình huống mẫu có sẵn) **hoặc** chọn tab **`Hình ảnh`**:
-   - Với **Hình ảnh**: tải lên hoặc dán (`Ctrl+V`) ảnh `PNG`/`JPEG` tĩnh (`≤ 2 MiB`), tích xác nhận ảnh giả lập rồi bấm **`Trích xuất văn bản từ ảnh`**.
-   - **Bắt buộc rà soát:** Kiểm tra/chỉnh sửa lại đoạn chữ đọc từ ảnh (hệ thống không tự động gửi hay lưu ảnh gốc lên đĩa) rồi mới bấm **`Kiểm tra nội dung đã rà soát với AI`**.
-2. Đọc kết quả phân tích trực quan (**`Khoan chuyển tiền!`** / **`Cần kiểm tra thêm`** / **`Chưa thấy dấu hiệu rõ ràng`**), xem hướng dẫn **Bạn nên làm gì ngay?** và **Chi tiết đáng chú ý** trích nguyên văn từ nội dung bạn đã gửi.
-3. Mở nút **Demo** trên thanh trên cùng để chuyển sang **`Không gian chuyên viên (Demo)`**, xem đồ thị chứng cứ (`/investigation`) hoặc **`Đặt lại`** để thử một phiên độc lập mới.
+1. Tại **`https://scamgraph-v5.onrender.com/protect`**, sử dụng trực tiếp khung nhập thống nhất hỗ trợ cả **chỉ văn bản**, **chỉ ảnh chụp màn hình**, hoặc **kết hợp câu hỏi/ngữ cảnh + ảnh**:
+   - Nhập hoặc dán tin nhắn (hoặc chọn nhanh một tình huống mẫu có sẵn).
+   - Để gửi ảnh: bấm biểu tượng kẹp giấy ở góc dưới bên trái khung nhập, kéo-thả ảnh vào khung nhập, hoặc dán ảnh trực tiếp bằng `Ctrl+V` (`1` ảnh `PNG`/`JPEG` tĩnh `≤ 2 MiB`, tự động xóa EXIF trong RAM và không lưu ảnh gốc).
+2. Tích xác nhận sử dụng dữ liệu giả lập (đồng ý để AI đọc ảnh và phân tích nếu có ảnh đính kèm), sau đó bấm một nút duy nhất **`Kiểm tra với AI`**.
+3. Đọc kết quả phân tích trực quan (**`Khoan chuyển tiền!`** / **`Cần kiểm tra thêm`** / **`Chưa thấy dấu hiệu rõ ràng`**), xem hướng dẫn **Bạn nên làm gì ngay?** và **Vì sao AI cảnh báo?** (nêu rõ bằng chứng được trích từ văn bản bạn nhập hay nội dung AI đọc từ ảnh).
+4. Mở nút **Demo** trên thanh trên cùng để chuyển sang **`Không gian chuyên viên (Demo)`**, xem đồ thị chứng cứ (`/investigation`) hoặc **`Đặt lại`** để thử một phiên độc lập mới.
 
 ---
 

@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Paper, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Stack } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
-import ExploreOutlinedIcon from '@mui/icons-material/ExploreOutlined';
-import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { ReporterReportDetail } from '../api/types';
@@ -11,14 +9,17 @@ import { useSession } from '../context/SessionContext';
 import { useGuidedJourney } from '../features/guided/GuidedJourneyContext';
 import { useProtectShell } from '../features/protect/ProtectLayout';
 import {
+  composeMultimodalPayload,
+  containsProhibitedSecret,
   isAbortError,
   mapProtectError,
   MAX_PROTECT_TEXT_LENGTH,
   toSafeProtectResult,
   type MappedProtectError,
+  type ProtectAnalyzingStage,
   type SafeProtectResult,
 } from '../features/protect/protectUtils';
-import { ScamInput, type ProtectInputMode } from '../features/protect/ScamInput';
+import { UnifiedProtectComposer } from '../features/protect/UnifiedProtectComposer';
 import { ProtectAnalyzingView } from '../features/protect/ProtectAnalyzingView';
 import { RiskResult } from '../features/protect/RiskResult';
 import { SafetyActionList } from '../features/protect/SafetyActionList';
@@ -46,31 +47,32 @@ export function ProtectPage() {
   } = useProtectShell();
 
   const [phase, setPhase] = useState<ProtectPhase>('input');
+  const [analyzingStage, setAnalyzingStage] = useState<ProtectAnalyzingStage>('checking_indicators');
 
-  // Strict separation: current draft composer state
+  // Strict separation: current draft composer state (text + optional 1 PNG/JPEG attachment)
   const [text, setText] = useState('');
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [consentChecked, setConsentChecked] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(generateIdempotencyKey);
   const [draftPendingReportId, setDraftPendingReportId] = useState<string | null>(null);
   const [draftRedactedText, setDraftRedactedText] = useState<string | null>(null);
-  const [submittedDraftSnapshot, setSubmittedDraftSnapshot] = useState('');
+  const [submittedUserTextSnapshot, setSubmittedUserTextSnapshot] = useState('');
 
   // Strict separation: rendered result & error state
   const [requestError, setRequestError] = useState<MappedProtectError | null>(null);
   const [result, setResult] = useState<SafeProtectResult | null>(null);
   const [isHistoricalResult, setIsHistoricalResult] = useState(false);
 
-  // M5 Image Intelligence state (memory/URL-safe, revoked on replace/unmount/reset)
-  const [inputMode, setInputMode] = useState<ProtectInputMode>('text');
-  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
-  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
-  const [imageConsentChecked, setImageConsentChecked] = useState(false);
-  const [extractingImage, setExtractingImage] = useState(false);
-  const [extractedText, setExtractedText] = useState<string | null>(null);
-  const [extractedWarnings, setExtractedWarnings] = useState<string[]>([]);
-  const [extractedTruncated, setExtractedTruncated] = useState(false);
   const previewUrlRef = useRef<string | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const submittingLockRef = useRef(false);
+  const resultHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const shouldFocusResultRef = useRef(false);
+
+  const imageEnabled = Boolean(session?.features?.imageInputEnabled);
 
   const revokePreviewUrl = useCallback(() => {
     if (previewUrlRef.current) {
@@ -80,23 +82,14 @@ export function ProtectPage() {
     setImagePreviewUrl(null);
   }, []);
 
-  const clearImageWorkflowState = useCallback(() => {
+  const clearAttachment = useCallback(() => {
     revokePreviewUrl();
     setSelectedImageFile(null);
-    setImageConsentChecked(false);
-    setExtractingImage(false);
-    setExtractedText(null);
-    setExtractedWarnings([]);
-    setExtractedTruncated(false);
   }, [revokePreviewUrl]);
-
-  const activeAbortRef = useRef<AbortController | null>(null);
-  const requestSeqRef = useRef(0);
-  const resultHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const shouldFocusResultRef = useRef(false);
 
   const abortActiveRequest = useCallback(() => {
     requestSeqRef.current += 1;
+    submittingLockRef.current = false;
     if (activeAbortRef.current) {
       activeAbortRef.current.abort();
       activeAbortRef.current = null;
@@ -107,10 +100,10 @@ export function ProtectPage() {
   useEffect(() => {
     abortActiveRequest();
     setPhase('input');
-    setInputMode('text');
-    clearImageWorkflowState();
+    setAnalyzingStage('checking_indicators');
+    clearAttachment();
     setText('');
-    setSubmittedDraftSnapshot('');
+    setSubmittedUserTextSnapshot('');
     setConsentChecked(false);
     setValidationError(null);
     setRequestError(null);
@@ -120,7 +113,14 @@ export function ProtectPage() {
     setDraftRedactedText(null);
     setActiveHistoryReportId(null);
     setIdempotencyKey(generateIdempotencyKey());
-  }, [sessionVersion, abortActiveRequest, clearImageWorkflowState, setActiveHistoryReportId]);
+  }, [sessionVersion, abortActiveRequest, clearAttachment, setActiveHistoryReportId]);
+
+  // If image feature flag becomes false dynamically, strip any local attachment cleanly
+  useEffect(() => {
+    if (!imageEnabled && selectedImageFile) {
+      clearAttachment();
+    }
+  }, [imageEnabled, selectedImageFile, clearAttachment]);
 
   useEffect(() => {
     return () => {
@@ -134,6 +134,8 @@ export function ProtectPage() {
     if (!guided.pendingProtectDraftText) return;
     const preset = guided.pendingProtectDraftText;
     guided.clearPendingProtectDraftText();
+    abortActiveRequest();
+    clearAttachment();
     setPhase('input');
     setText(preset);
     setResult(null);
@@ -147,7 +149,7 @@ export function ProtectPage() {
     requestAnimationFrame(() => {
       document.getElementById('protect-message-input')?.focus();
     });
-  }, [guided.pendingProtectDraftText, guided, setActiveHistoryReportId]);
+  }, [guided.pendingProtectDraftText, guided, abortActiveRequest, clearAttachment, setActiveHistoryReportId]);
 
   useEffect(() => {
     if (phase === 'result' && result && shouldFocusResultRef.current) {
@@ -162,7 +164,7 @@ export function ProtectPage() {
     }
   }, [phase, result]);
 
-  // History selection must never overwrite user's unsent draft text or draftPendingReportId.
+  // History selection must never overwrite user's unsent draft text/attachment or draftPendingReportId.
   const handleSelectHistoryItem = useCallback(
     async (reportId: string) => {
       if (!session) return;
@@ -171,6 +173,7 @@ export function ProtectPage() {
       const controller = new AbortController();
       activeAbortRef.current = controller;
 
+      setAnalyzingStage('loading_history');
       setPhase('analyzing');
       setRequestError(null);
       setValidationError(null);
@@ -222,15 +225,34 @@ export function ProtectPage() {
     }
   };
 
+  const handleSelectImageFile = (file: File) => {
+    if (!imageEnabled) return;
+    abortActiveRequest();
+    revokePreviewUrl();
+    const objectUrl = URL.createObjectURL(file);
+    previewUrlRef.current = objectUrl;
+    setSelectedImageFile(file);
+    setImagePreviewUrl(objectUrl);
+    invalidateDraftSubmission();
+  };
+
+  const handleRemoveImageFile = () => {
+    abortActiveRequest();
+    clearAttachment();
+    invalidateDraftSubmission();
+  };
+
   const handleSelectScenario = (scenarioText: string) => {
+    clearAttachment();
     setText(scenarioText);
     invalidateDraftSubmission();
   };
 
   const handleClear = () => {
     abortActiveRequest();
+    clearAttachment();
     setText('');
-    setSubmittedDraftSnapshot('');
+    setSubmittedUserTextSnapshot('');
     setConsentChecked(false);
     setPhase('input');
     invalidateDraftSubmission();
@@ -238,8 +260,10 @@ export function ProtectPage() {
 
   const handleEditCurrentInput = () => {
     abortActiveRequest();
-    const restoreText = text || submittedDraftSnapshot;
-    setText(restoreText);
+    // Restore original user-entered text (and keep original attached image if any); never dump raw OCR transcript.
+    if (!text && submittedUserTextSnapshot) {
+      setText(submittedUserTextSnapshot);
+    }
     setPhase('input');
     invalidateDraftSubmission();
     requestAnimationFrame(() => {
@@ -254,28 +278,81 @@ export function ProtectPage() {
     });
   };
 
-  const runAnalysisFlow = async (opts: {
+  const runUnifiedAnalysisFlow = async (opts: {
     targetReportId: string | null;
-    inputSnapshot: string;
+    userTextSnapshot: string;
+    imageFile: File | null;
     initialRedactedText: string | null;
     historical: boolean;
   }) => {
+    if (submittingLockRef.current) return;
     abortActiveRequest();
+    submittingLockRef.current = true;
+
     const seq = requestSeqRef.current;
     const controller = new AbortController();
     activeAbortRef.current = controller;
 
-    setPhase('analyzing');
     setRequestError(null);
     setValidationError(null);
+    setAnalyzingStage(
+      !opts.targetReportId && opts.imageFile ? 'reading_image' : 'checking_indicators'
+    );
+    setPhase('analyzing');
 
     let reportId = opts.targetReportId;
     let verifiedRedacted = opts.initialRedactedText;
 
     try {
+      let submissionPayload = opts.userTextSnapshot;
+
       if (!reportId) {
+        if (opts.imageFile) {
+          // Stage 1: Validate image, strip EXIF in RAM, extract text & check prohibited secrets on backend
+          const extractRes = await apiClient.extractImageText(
+            opts.imageFile,
+            true,
+            controller.signal
+          );
+          if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+
+          if (extractRes.truncated) {
+            setValidationError(
+              `Nội dung chữ trong ảnh vượt quá giới hạn ${MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự nên không thể phân tích trọn vẹn mà không bị cắt bớt. Vui lòng cắt ảnh chụp gọn hơn hoặc dán đoạn hội thoại trọng tâm.`
+            );
+            setPhase('input');
+            return;
+          }
+
+          const combined = composeMultimodalPayload(
+            opts.userTextSnapshot,
+            extractRes.extractedText,
+            MAX_PROTECT_TEXT_LENGTH
+          );
+          if (!combined.ok) {
+            setValidationError(combined.errorMessage);
+            setPhase('input');
+            return;
+          }
+          submissionPayload = combined.payloadText;
+        } else {
+          const textOnly = composeMultimodalPayload(
+            opts.userTextSnapshot,
+            null,
+            MAX_PROTECT_TEXT_LENGTH
+          );
+          if (!textOnly.ok) {
+            setValidationError(textOnly.errorMessage);
+            setPhase('input');
+            return;
+          }
+          submissionPayload = textOnly.payloadText;
+        }
+
+        // Stage 2: Create report ONLY after image extraction & prohibited-content validation succeed
+        setAnalyzingStage('checking_indicators');
         const created = await apiClient.submitReport(
-          opts.inputSnapshot,
+          submissionPayload,
           idempotencyKey,
           controller.signal
         );
@@ -286,6 +363,8 @@ export function ProtectPage() {
         setDraftRedactedText(created.sourceTextRedacted);
       }
 
+      // Stage 3: Execute Protect analysis & approved knowledge matching
+      setAnalyzingStage('matching_knowledge');
       const analyzed = await apiClient.analyzeReport<ReporterReportDetail>(
         reportId,
         controller.signal
@@ -298,14 +377,17 @@ export function ProtectPage() {
       setActiveHistoryReportId(safe.reportId);
 
       if (!opts.historical) {
-        setSubmittedDraftSnapshot(opts.inputSnapshot);
+        setSubmittedUserTextSnapshot(opts.userTextSnapshot);
         setDraftPendingReportId(safe.status === 'failed' ? safe.reportId : null);
         setDraftRedactedText(safe.sourceTextRedacted);
         setIdempotencyKey(generateIdempotencyKey());
 
         if (safe.status === 'analyzed' && safe.assessment) {
           guided.markMilestone('protectVariantTested');
-          if (safe.assessment.knowledgeStatus === 'matched' && safe.assessment.patternCitations.length > 0) {
+          if (
+            safe.assessment.knowledgeStatus === 'matched' &&
+            safe.assessment.patternCitations.length > 0
+          ) {
             guided.markMilestone('ragMatchObserved');
           }
         }
@@ -318,10 +400,10 @@ export function ProtectPage() {
       if (isAbortError(err) || seq !== requestSeqRef.current) return;
       const mapped = mapProtectError(err);
       if (reportId) {
-        // Never leak raw inputSnapshot into sourceTextRedacted on error: use server-verified redacted text only.
+        // Never leak raw input into sourceTextRedacted on error: use server-verified redacted text only.
         setIsHistoricalResult(opts.historical);
         if (!opts.historical) {
-          setSubmittedDraftSnapshot(opts.inputSnapshot);
+          setSubmittedUserTextSnapshot(opts.userTextSnapshot);
           setDraftPendingReportId(reportId);
         }
         setResult({
@@ -339,10 +421,14 @@ export function ProtectPage() {
         setPhase('result');
         void refreshHistory();
       } else {
+        // Extraction or pre-submit validation failed: ZERO report created, preserve valid user input cleanly.
         setRequestError(mapped);
         setPhase('input');
       }
     } finally {
+      if (seq === requestSeqRef.current) {
+        submittingLockRef.current = false;
+      }
       if (activeAbortRef.current === controller) {
         activeAbortRef.current = null;
       }
@@ -351,41 +437,66 @@ export function ProtectPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (phase === 'analyzing' || !session) return;
+    if (phase === 'analyzing' || submittingLockRef.current || !session) return;
 
     const trimmed = text.trim();
-    if (!trimmed) {
-      setValidationError('Vui lòng dán nội dung tin nhắn cần kiểm tra trước khi gửi.');
+    const attachedFile = imageEnabled ? selectedImageFile : null;
+
+    if (!trimmed && !attachedFile) {
+      setValidationError(
+        imageEnabled
+          ? 'Vui lòng dán nội dung tin nhắn hoặc đính kèm ảnh chụp màn hình cần kiểm tra.'
+          : 'Vui lòng dán nội dung tin nhắn cần kiểm tra trước khi gửi.'
+      );
       return;
     }
+
     if (text.length > MAX_PROTECT_TEXT_LENGTH) {
       setValidationError(
         `Nội dung đang vượt quá ${MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn đoạn hội thoại trọng tâm.`
       );
       return;
     }
+
     if (!consentChecked) {
       setValidationError(
-        'Vui lòng tích xác nhận chỉ sử dụng dữ liệu giả lập hoặc đã ẩn danh phù hợp.'
+        attachedFile
+          ? 'Vui lòng xác nhận dữ liệu giả lập và đồng ý để AI đọc ảnh, phân tích nội dung được trích xuất trước khi gửi.'
+          : 'Vui lòng tích xác nhận chỉ sử dụng dữ liệu giả lập hoặc đã ẩn danh phù hợp.'
       );
       return;
     }
 
-    await runAnalysisFlow({
+    // Defense-in-depth client pre-check on user text before sending any attached image to Vision provider
+    if (trimmed) {
+      const secretCheck = containsProhibitedSecret(trimmed);
+      if (secretCheck.rejected) {
+        setValidationError(
+          secretCheck.message ??
+            'Phát hiện thông tin nhạy cảm (OTP/mật khẩu/số thẻ). Vui lòng loại bỏ dữ liệu thật trước khi gửi.'
+        );
+        return;
+      }
+    }
+
+    await runUnifiedAnalysisFlow({
       targetReportId: draftPendingReportId,
-      inputSnapshot: text,
+      userTextSnapshot: text,
+      imageFile: attachedFile,
       initialRedactedText: draftRedactedText,
       historical: false,
     });
   };
 
   const handleRetryAnalyze = async () => {
-    if (phase === 'analyzing' || !session) return;
+    if (phase === 'analyzing' || submittingLockRef.current || !session) return;
     if (isHistoricalResult && result) {
-      await runAnalysisFlow({
+      await runUnifiedAnalysisFlow({
         targetReportId: result.reportId,
-        inputSnapshot: result.sourceTextRedacted,
-        initialRedactedText: result.hasVerifiedRedactedSource !== false ? result.sourceTextRedacted : null,
+        userTextSnapshot: '',
+        imageFile: null,
+        initialRedactedText:
+          result.hasVerifiedRedactedSource !== false ? result.sourceTextRedacted : null,
         historical: true,
       });
       return;
@@ -393,9 +504,10 @@ export function ProtectPage() {
 
     const targetId = result?.reportId ?? draftPendingReportId;
     if (!targetId) return;
-    await runAnalysisFlow({
+    await runUnifiedAnalysisFlow({
       targetReportId: targetId,
-      inputSnapshot: submittedDraftSnapshot || text,
+      userTextSnapshot: submittedUserTextSnapshot || text,
+      imageFile: null, // Report already created; retry only calls analyzeReport without re-extracting image!
       initialRedactedText: draftRedactedText,
       historical: false,
     });
@@ -406,104 +518,20 @@ export function ProtectPage() {
     setPhase('input');
   };
 
-  const handleSelectImageFile = (file: File) => {
-    abortActiveRequest();
-    revokePreviewUrl();
-    const objectUrl = URL.createObjectURL(file);
-    previewUrlRef.current = objectUrl;
-    setSelectedImageFile(file);
-    setImagePreviewUrl(objectUrl);
-    setExtractedText(null);
-    setExtractedWarnings([]);
-    setExtractedTruncated(false);
-    setValidationError(null);
-    setRequestError(null);
-  };
-
-  const handleRemoveImageFile = () => {
-    abortActiveRequest();
-    clearImageWorkflowState();
-    setValidationError(null);
-    setRequestError(null);
-  };
-
-  const handleExtractImageText = async () => {
-    if (!session || extractingImage || !selectedImageFile) return;
-    if (!imageConsentChecked) {
-      setValidationError('Vui lòng xác nhận ảnh chỉ chứa dữ liệu giả lập, không có OTP, mật khẩu hay thông tin tài chính thật.');
-      return;
-    }
-
-    abortActiveRequest();
-    const seq = requestSeqRef.current;
-    const controller = new AbortController();
-    activeAbortRef.current = controller;
-
-    setExtractingImage(true);
-    setValidationError(null);
-    setRequestError(null);
-    try {
-      const res = await apiClient.extractImageText(selectedImageFile, true, controller.signal);
-      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-      setExtractedText(res.extractedText);
-      setExtractedWarnings(res.warnings);
-      setExtractedTruncated(res.truncated);
-      setIdempotencyKey(generateIdempotencyKey());
-    } catch (err) {
-      if (isAbortError(err) || seq !== requestSeqRef.current) return;
-      setRequestError(mapProtectError(err));
-    } finally {
-      if (seq === requestSeqRef.current) {
-        setExtractingImage(false);
-      }
-      if (activeAbortRef.current === controller) {
-        activeAbortRef.current = null;
-      }
-    }
-  };
-
-  const handleSubmitExtractedText = async () => {
-    if (phase === 'analyzing' || !session || extractedText === null) return;
-    const trimmed = extractedText.trim();
-    if (!trimmed) {
-      setValidationError('Văn bản trích xuất không được để trống.');
-      return;
-    }
-    if (extractedText.length > MAX_PROTECT_TEXT_LENGTH) {
-      setValidationError(`Văn bản vượt quá ${MAX_PROTECT_TEXT_LENGTH.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn trước khi phân tích.`);
-      return;
-    }
-
-    setText(extractedText);
-    setConsentChecked(true);
-    await runAnalysisFlow({
-      targetReportId: null,
-      inputSnapshot: extractedText,
-      initialRedactedText: null,
-      historical: false,
-    });
-  };
-
   if (sessionLoading && !session) {
     return (
       <Stack spacing={2.5} sx={{ maxWidth: 760, mx: 'auto' }}>
         <Skeleton variant="rounded" height={56} />
-        <Skeleton variant="rounded" height={280} />
+        <Skeleton variant="rounded" height={240} />
       </Stack>
     );
   }
 
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2.5} useFlexGap>
       {sessionError && (
         <Alert severity="error" role="alert">
           {sessionError}
-        </Alert>
-      )}
-
-      {phase === 'input' && requestError && (
-        <Alert severity="error" role="alert">
-          {requestError.message}
         </Alert>
       )}
 
@@ -513,80 +541,26 @@ export function ProtectPage() {
         </Alert>
       )}
 
-      {phase === 'input' && !guided.state.active && session && (
-        <Paper
-          variant="outlined"
-          data-testid="protect-entry-choices"
-          sx={{
-            p: { xs: 1.5, sm: 2 },
-            borderRadius: 3,
-            bgcolor: '#FFFFFF',
-            borderColor: '#E9D5FF',
-          }}
-        >
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.25}
-            alignItems={{ xs: 'stretch', sm: 'center' }}
-            justifyContent="space-between"
-          >
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#4C1D95' }}>
-                Chọn trải nghiệm nhanh cho người mới & Ban giám khảo
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Kiểm tra ngay tin nhắn bạn có sẵn, hoặc mở vụ việc mẫu gồm 15 báo cáo giả lập chuẩn bị trước (0 lượt gọi AI khi nạp).
-              </Typography>
-            </Box>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexShrink: 0 }}>
-              <Button
-                type="button"
-                size="small"
-                variant="outlined"
-                startIcon={<ShieldOutlinedIcon fontSize="small" />}
-                onClick={() => document.getElementById('protect-message-input')?.focus()}
-                sx={{ borderColor: '#DDD6FE', color: '#5B21B6', fontWeight: 700, textTransform: 'none', minHeight: 40 }}
-              >
-                Tự kiểm tra tin nhắn
-              </Button>
-              <Button
-                type="button"
-                size="small"
-                variant="contained"
-                disabled={guided.starting}
-                startIcon={<ExploreOutlinedIcon fontSize="small" />}
-                onClick={() => void guided.startGuidedDemo(() => navigate('/workspace'))}
-                sx={{ fontWeight: 700, textTransform: 'none', minHeight: 40 }}
-              >
-                {guided.starting ? 'Đang nạp vụ việc mẫu…' : 'Khám phá vụ việc mẫu'}
-              </Button>
-            </Stack>
-          </Stack>
-        </Paper>
-      )}
-
       {phase === 'input' && (
-        <ScamInput
-          inputMode={inputMode}
-          imageEnabled={Boolean(session?.features?.imageInputEnabled)}
+        <UnifiedProtectComposer
+          imageEnabled={imageEnabled}
           text={text}
-          consentChecked={consentChecked}
-          validationError={validationError}
-          submitting={extractingImage}
-          disabled={!session}
           selectedImageFile={selectedImageFile}
           imagePreviewUrl={imagePreviewUrl}
-          imageConsentChecked={imageConsentChecked}
-          extractingImage={extractingImage}
-          extractedText={extractedText}
-          extractedWarnings={extractedWarnings}
-          extractedTruncated={extractedTruncated}
-          onModeChange={(nextMode) => {
-            setInputMode(nextMode);
-            setValidationError(null);
-            setRequestError(null);
-          }}
+          consentChecked={consentChecked}
+          validationError={validationError}
+          requestErrorMessage={requestError?.message ?? null}
+          submitting={false}
+          disabled={!session}
+          showGuidedAction={!guided.state.active && Boolean(session)}
+          guidedStarting={guided.starting}
           onTextChange={handleTextChange}
+          onSelectImageFile={handleSelectImageFile}
+          onRemoveImageFile={handleRemoveImageFile}
+          onImageClientError={(msg) => {
+            setRequestError(null);
+            setValidationError(msg);
+          }}
           onConsentChange={(checked) => {
             setConsentChecked(checked);
             setValidationError(null);
@@ -594,24 +568,13 @@ export function ProtectPage() {
           onSelectScenario={handleSelectScenario}
           onClear={handleClear}
           onSubmit={handleSubmit}
-          onSelectImageFile={handleSelectImageFile}
-          onRemoveImageFile={handleRemoveImageFile}
-          onImageConsentChange={(checked) => {
-            setImageConsentChecked(checked);
-            setValidationError(null);
-          }}
-          onImageClientError={(msg) => setValidationError(msg)}
-          onExtractImageText={() => void handleExtractImageText()}
-          onChangeExtractedText={(val) => {
-            setExtractedText(val);
-            setValidationError(null);
-          }}
-          onResetExtractedReview={handleRemoveImageFile}
-          onSubmitExtractedText={() => void handleSubmitExtractedText()}
+          onStartGuidedDemo={() => void guided.startGuidedDemo(() => navigate('/workspace'))}
         />
       )}
 
-      {phase === 'analyzing' && <ProtectAnalyzingView onCancel={handleCancelAnalyzing} />}
+      {phase === 'analyzing' && (
+        <ProtectAnalyzingView stage={analyzingStage} onCancel={handleCancelAnalyzing} />
+      )}
 
       {phase === 'result' && result && (
         <Box
@@ -665,7 +628,7 @@ export function ProtectPage() {
                   onClick={handleEditCurrentInput}
                   sx={{ borderColor: '#E5E7EB', color: 'text.primary', bgcolor: '#FFFFFF' }}
                 >
-                  Chỉnh sửa tin nhắn này
+                  {selectedImageFile ? 'Thay ảnh / chỉnh sửa' : 'Chỉnh sửa tin nhắn này'}
                 </Button>
               )}
             </Stack>

@@ -206,6 +206,17 @@ public sealed partial class ImageInputService(
                 @"\n{3,}",
                 "\n\n");
 
+            // Reject prohibited OTP / PIN / password / payment PAN across full extracted text BEFORE length check/truncation
+            var fullSecretCheck = redactionService.ValidateAndRedact(normalizedText, int.MaxValue);
+            if (fullSecretCheck.IsRejectedSensitive)
+            {
+                throw new ApiProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    fullSecretCheck.RejectionCode ?? "SENSITIVE_SECRET_DETECTED",
+                    "Phát hiện dữ liệu nhạy cảm trong nội dung ảnh",
+                    fullSecretCheck.RejectionMessage ?? "Ảnh chứa nội dung giống OTP, mật khẩu hoặc số thẻ thanh toán. Vui lòng chỉ sử dụng ảnh giả lập ẩn danh.");
+            }
+
             var truncated = false;
             var warnings = new List<string> { "REVIEW_EXTRACTED_TEXT" };
             if (aiRes.Payload.PartialRead)
@@ -219,17 +230,6 @@ public sealed partial class ImageInputService(
                 normalizedText = normalizedText[..maxLen].TrimEnd();
                 truncated = true;
                 warnings.Add("TRANSCRIPT_TRUNCATED_MAX_LENGTH");
-            }
-
-            // Reject prohibited OTP / PIN / password / payment PAN without echoing prohibited content
-            var redactionCheck = redactionService.ValidateAndRedact(normalizedText, maxLen);
-            if (redactionCheck.IsRejectedSensitive)
-            {
-                throw new ApiProblemException(
-                    StatusCodes.Status422UnprocessableEntity,
-                    redactionCheck.RejectionCode ?? "SENSITIVE_SECRET_DETECTED",
-                    "Phát hiện dữ liệu nhạy cảm trong nội dung ảnh",
-                    redactionCheck.RejectionMessage ?? "Ảnh chứa nội dung giống OTP, mật khẩu hoặc số thẻ thanh toán. Vui lòng chỉ sử dụng ảnh giả lập ẩn danh.");
             }
 
             return new ImageExtractResponse(

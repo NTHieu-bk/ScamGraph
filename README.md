@@ -15,11 +15,12 @@
 
 ## 1. Năng lực Sản phẩm Cốt lõi (V5)
 
-1. **ScamGraph Protect (`/protect`) — Kiểm tra Tin nhắn & Ảnh chụp màn hình:**
-   - **Nhập văn bản** (tối đa `4.000` ký tự, 3 tình huống mẫu một chạm) hoặc **Tải / Dán ảnh chụp màn hình** (`PNG`/`JPEG` tĩnh `≤ 2 MiB`, `≤ 4096×4096 px`, tự động xóa metadata EXIF/XMP/ICC trong RAM, **0** lưu tệp ảnh xuống đĩa và **bắt buộc người dùng kiểm tra/chỉnh sửa văn bản trích xuất** trước khi phân tích).
-   - Trả về 3 mức hành động trực quan (`Khoan chuyển tiền!` / `Cần kiểm tra thêm` / `Chưa thấy dấu hiệu rõ ràng`), **Chi tiết đáng chú ý** trích nguyên văn đối chiếu trực tiếp từ văn bản nguồn đã ẩn danh, lời khuyên hành động tức thời và phần **Thủ đoạn tương tự** khi khớp Pattern Card đang hiệu lực (`active`).
+1. **ScamGraph Protect (`/protect`) — Khung Nhập Đa Phương Thức Thống Nhất (Văn bản & Ảnh):**
+   - Một khung nhập duy nhất theo trải nghiệm AI hiện đại hỗ trợ đầy đủ **3 tổ hợp đầu vào**: **chỉ văn bản**, **chỉ ảnh chụp màn hình**, hoặc **kết hợp văn bản + ảnh** (tối đa `4.000` ký tự và `1` ảnh `PNG`/`JPEG` tĩnh `≤ 2 MiB`, `≤ 4096×4096 px`; hỗ trợ nút đính kèm, kéo-thả trực tiếp vào khung nhập và dán ảnh `Ctrl+V`).
+   - **Luồng gửi một chạm an toàn (Single-submit):** Ảnh không được gửi đi khi chọn hay kéo-thả; chỉ sau khi người dùng xác nhận dữ liệu giả lập và bấm **`Kiểm tra với AI`**, hệ thống mới kiểm tra định dạng/pixel, xóa metadata EXIF/XMP/ICC trong RAM (**0** lưu ảnh gốc xuống đĩa), đọc nội dung ảnh, chặn thông tin nhạy cảm (OTP/mật khẩu/số thẻ) và chuyển thẳng sang phân tích Protect (không hiển thị màn hình OCR trung gian).
+   - Trả về 3 mức hành động trực quan (`Khoan chuyển tiền!` / `Cần kiểm tra thêm` / `Chưa thấy dấu hiệu rõ ràng`), phân biệt rõ bằng chứng từ văn bản người dùng nhập với nội dung AI đọc từ ảnh, lời khuyên hành động tức thời và phần **Thủ đoạn tương tự** khi khớp Pattern Card đang hiệu lực (`active`).
 2. **Hành trình Vụ việc mẫu Có hướng dẫn (`Guided Demo V5`, 8 bước):**
-   - Ngay tại `/protect`, người trải nghiệm có thể chọn **"Khám phá vụ việc mẫu"** để nạp nhanh **`15` báo cáo giả lập đã phân tích trước + `1` Pattern Card `PAT-001` đang hiệu lực (`0` lượt gọi AI)**, tách biệt và không ghi đè dữ liệu người dùng tự nhập.
+   - Ngay bên dưới khung nhập trên `/protect` (tác vụ phụ **`Khám phá vụ việc mẫu`**) hoặc trong menu **Demo**, người trải nghiệm có thể nạp nhanh **`15` báo cáo giả lập đã phân tích trước + `1` Pattern Card `PAT-001` đang hiệu lực (`0` lượt gọi AI)**, tách biệt và không ghi đè dữ liệu người dùng tự nhập.
    - Dẫn dắt xuyên suốt từ `Workspace` (`/workspace`) → `Quét Discovery` (`/discovery`) để tự phát hiện nhóm hành vi mới (`eSIM 5G`, `complete-link-v2`, ngưỡng bao phủ `0.75`) → Tạo bản nháp & Phê duyệt `PAT-002` (`/patterns`) → Quay lại `/protect` (Bước 7) thử biến thể eSIM chưa từng xuất hiện và quan sát cảnh báo RAG tức thời.
 3. **Discovery & Intelligence Workspace (`/workspace`, `/discovery`, `/investigation`, `/patterns`):**
    - **Tách biệt nghiêm ngặt `Pattern Similarity` và `Campaign Evidence`**: Discovery nhóm báo cáo theo tương đồng hành vi văn bản (`pgvector` cosine), không kết luận danh tính hay đường dây; mọi liên kết trùng định danh (`DEMO_ACCOUNT_*` / `DEMO_DEC_*` HMAC theo workspace) phải qua chuyên viên kiểm chứng thủ công kèm lý do kiểm toán.

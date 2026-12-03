@@ -206,31 +206,23 @@ async function run() {
 
     await page.waitForTimeout(AI_PACING_MS);
 
-    // 5. M5 Image Intelligence Live Path: Upload PNG -> Extract OCR -> Review -> Analyze on Protect (2 paced AI calls)
+    // 5. Unified Multimodal Image Live Path: Attach PNG in unified composer -> Single-submit -> Protect result (2 paced AI calls)
     try {
       await page.goto(`${BASE_URL}/protect`, { waitUntil: 'networkidle' });
-      await page.getByRole('tab', { name: /Hình ảnh/i }).click();
       await page.getByTestId('protect-image-file-input').setInputFiles(FIXTURE_PNG);
-      await page.getByLabel(/Tôi xác nhận đây là ảnh dữ liệu giả lập/).check();
-      await page.getByRole('button', { name: 'Trích xuất văn bản từ ảnh' }).click();
+      await page.getByTestId('composer-image-preview').waitFor({ timeout: 10_000 });
+      await page.screenshot({ path: path.join(SHOT_DIR, '07-unified-composer-with-image.png'), fullPage: true });
+      report.screenshots.push('docs/screenshots/v5-final/07-unified-composer-with-image.png');
 
-      await page.getByTestId('extracted-text-review').waitFor({ timeout: 45_000 });
-      const reviewInput = page.getByRole('textbox', { name: /Văn bản trích xuất từ ảnh để kiểm tra/i });
-      const extractedText = await reviewInput.inputValue();
-      assert(extractedText.includes('DEMO_ACCOUNT_IMG_CHECK01') || extractedText.length >= 40, 'Extracted image text too short/unexpected.');
-      await page.screenshot({ path: path.join(SHOT_DIR, '07-image-extract-review.png'), fullPage: true });
-      report.screenshots.push('docs/screenshots/v5-final/07-image-extract-review.png');
-
-      await page.waitForTimeout(AI_PACING_MS);
-      await page.getByRole('button', { name: 'Kiểm tra nội dung đã rà soát với AI' }).click();
-      await page.locator('h1, h2').filter({ hasText: /Khoan chuyển tiền!|Cần kiểm tra thêm/ }).first().waitFor({ timeout: 60_000 });
+      await page.getByRole('checkbox').check();
+      await page.getByTestId('composer-submit-button').click();
+      await page.locator('h1, h2').filter({ hasText: /Khoan chuyển tiền!|Cần kiểm tra thêm/ }).first().waitFor({ timeout: 75_000 });
       const protectHeadingFromImage = await page.locator('h1, h2').first().innerText();
       await page.screenshot({ path: path.join(SHOT_DIR, '08-protect-result-from-image.png'), fullPage: true });
       report.screenshots.push('docs/screenshots/v5-final/08-protect-result-from-image.png');
 
       recordCheck(report, 'm5_image_extract_and_protect_live', 'PASS', {
-        extractedCharCount: extractedText.length,
-        hasDemoToken: extractedText.includes('DEMO_ACCOUNT_IMG_CHECK01'),
+        singleSubmitUnifiedFlow: true,
         protectHeading: protectHeadingFromImage,
       });
     } catch (err) {

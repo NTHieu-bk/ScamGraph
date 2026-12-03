@@ -1,10 +1,13 @@
 import { Alert, Box, Paper, Stack, Typography } from '@mui/material';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import {
   deriveProtectOutcome,
+  isIndicatorFromImage,
   localizeIndicatorKind,
   localizeUnknownOrCondition,
+  parseSourceProvenance,
   type SafeProtectResult,
 } from './protectUtils';
 
@@ -17,6 +20,9 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
   if (tier === 'failed' || !result.assessment) {
     return null;
   }
+
+  const provenance = parseSourceProvenance(result.sourceTextRedacted);
+  const includesImage = provenance.origin === 'image_extracted' || provenance.origin === 'combined';
 
   const grounded = result.assessment.matchedIndicators.filter(
     (ind) => ind.groundedInSource && ind.quote.trim().length > 0
@@ -50,10 +56,33 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
               </Typography>
             </Stack>
 
+            {includesImage && (
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="flex-start"
+                data-testid="image-evidence-provenance-note"
+                sx={{
+                  p: 1.4,
+                  borderRadius: '14px',
+                  bgcolor: '#F5F3FF',
+                  border: '1px solid #DDD6FE',
+                }}
+              >
+                <ImageOutlinedIcon fontSize="small" sx={{ color: '#6D28D9', mt: 0.15, flexShrink: 0 }} />
+                <Typography variant="caption" sx={{ color: '#4C1D95', lineHeight: 1.5 }}>
+                  {provenance.origin === 'combined'
+                    ? 'Phân tích kết hợp ngữ cảnh bạn nhập và nội dung AI đọc được từ ảnh chụp màn hình. Độ chính xác phụ thuộc chất lượng ảnh; vui lòng tự đối chiếu lại với ảnh gốc.'
+                    : 'Bằng chứng bên dưới được trích từ nội dung AI tự động đọc từ ảnh chụp màn hình. Độ chính xác phụ thuộc chất lượng ảnh; vui lòng tự đối chiếu lại với ảnh gốc.'}
+                </Typography>
+              </Stack>
+            )}
+
             {behavioralIndicators.length > 0 ? (
               <Stack spacing={1.25}>
                 {behavioralIndicators.map((ind, idx) => {
                   const { label } = localizeIndicatorKind(ind.kind);
+                  const fromImage = isIndicatorFromImage(ind, provenance);
                   return (
                     <Box
                       key={`${ind.kind}-${idx}`}
@@ -79,7 +108,9 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
                         “{ind.quote}”
                       </Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                        Cụm từ hành vi được trích nguyên văn từ nội dung bạn gửi.
+                        {fromImage
+                          ? 'Cụm từ hành vi được AI đọc từ ảnh chụp màn hình (hãy đối chiếu lại với ảnh gốc).'
+                          : 'Cụm từ hành vi được trích nguyên văn từ nội dung bạn gửi.'}
                       </Typography>
                     </Box>
                   );
@@ -87,7 +118,9 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
               </Stack>
             ) : tier === 'suspicious' ? (
               <Alert severity="warning" variant="outlined">
-                AI cảnh báo rủi ro dựa trên ngữ cảnh tổng thể trong tin nhắn (xem tóm tắt phía trên), chưa trích xuất được một cụm từ hành vi đơn lẻ rõ rệt. Hãy xác minh độc lập trước khi chuyển tiền.
+                {includesImage
+                  ? 'AI cảnh báo rủi ro dựa trên ngữ cảnh tổng thể đọc được từ ảnh/nội dung bạn gửi (xem tóm tắt phía trên), chưa trích xuất được một cụm từ hành vi đơn lẻ rõ rệt. Hãy đối chiếu với ảnh gốc và xác minh độc lập trước khi chuyển tiền.'
+                  : 'AI cảnh báo rủi ro dựa trên ngữ cảnh tổng thể trong tin nhắn (xem tóm tắt phía trên), chưa trích xuất được một cụm từ hành vi đơn lẻ rõ rệt. Hãy xác minh độc lập trước khi chuyển tiền.'}
               </Alert>
             ) : (
               <Stack component="ul" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
@@ -99,7 +132,7 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
                   ))
                 ) : (
                   <Typography variant="body2" color="text.secondary">
-                    Tin nhắn chưa nêu đủ thông tin về người yêu cầu, mục đích hoặc cách thức giao dịch để đánh giá rõ.
+                    Nội dung chưa nêu đủ thông tin về người yêu cầu, mục đích hoặc cách thức giao dịch để đánh giá rõ.
                   </Typography>
                 )}
               </Stack>
@@ -118,7 +151,9 @@ export function EvidenceHighlights({ result }: EvidenceHighlightsProps) {
               </Typography>
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              Đây là các chi tiết ngữ cảnh xuất hiện trong nội dung; tự thân chúng không phải bằng chứng kết luận lừa đảo.
+              {includesImage
+                ? 'Đây là các chi tiết ngữ cảnh xuất hiện trong nội dung bạn gửi hoặc AI đọc từ ảnh; tự thân chúng không phải bằng chứng kết luận lừa đảo.'
+                : 'Đây là các chi tiết ngữ cảnh xuất hiện trong nội dung; tự thân chúng không phải bằng chứng kết luận lừa đảo.'}
             </Typography>
             <Stack spacing={1}>
               {neutralMentions.map((ind, idx) => {

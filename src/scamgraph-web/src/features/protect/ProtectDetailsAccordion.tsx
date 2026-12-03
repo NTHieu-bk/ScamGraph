@@ -15,6 +15,7 @@ import {
   getOutcomeMeta,
   localizeIndicatorKind,
   localizeUnknownOrCondition,
+  parseSourceProvenance,
   type SafeProtectResult,
 } from './protectUtils';
 
@@ -24,6 +25,7 @@ interface ProtectDetailsAccordionProps {
 
 export function ProtectDetailsAccordion({ result }: ProtectDetailsAccordionProps) {
   const assessment = result.assessment;
+  const provenance = parseSourceProvenance(result.sourceTextRedacted);
   const groundedIndicators = (assessment?.matchedIndicators ?? []).filter(
     (i) => i.groundedInSource && i.spanStart !== null && i.spanLength !== null && i.spanLength > 0
   );
@@ -84,24 +86,58 @@ export function ProtectDetailsAccordion({ result }: ProtectDetailsAccordionProps
           )}
 
           {result.hasVerifiedRedactedSource !== false && result.sourceTextRedacted.length > 0 ? (
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
-                Nội dung đã che thông tin nhạy cảm
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                Số điện thoại, số tài khoản hoặc định danh cá nhân (nếu có) đã được ẩn bớt trước khi lưu.
-              </Typography>
-              <Box
-                sx={{
-                  p: 1.75,
-                  borderRadius: 2.5,
-                  bgcolor: '#F8F9FC',
-                  border: '1px solid #E5E7EB',
-                }}
-              >
-                <HighlightedSourceText text={result.sourceTextRedacted} highlights={highlights} />
+            provenance.origin === 'image_extracted' ? (
+              <Box data-testid="details-image-provenance">
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                  Nguồn dữ liệu phân tích
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Phân tích được thực hiện từ nội dung AI tự động đọc từ ảnh chụp màn hình đã xóa metadata EXIF. Hệ thống không lưu tệp ảnh gốc và không hiển thị toàn bộ văn bản trung gian; các cụm từ làm căn cứ đã được trích ở mục phía trên.
+                </Typography>
               </Box>
-            </Box>
+            ) : provenance.origin === 'combined' ? (
+              <Box data-testid="details-combined-provenance">
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                  Nguồn dữ liệu kết hợp (văn bản bạn nhập & ảnh chụp màn hình)
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                  Ngữ cảnh bạn cung cấp đã được ẩn thông tin nhạy cảm; nội dung AI đọc từ ảnh chụp màn hình không lưu ảnh gốc và không hiển thị bản trích xuất đầy đủ.
+                </Typography>
+                {provenance.userContextText && (
+                  <Box
+                    sx={{
+                      p: 1.75,
+                      borderRadius: 2.5,
+                      bgcolor: '#F8F9FC',
+                      border: '1px solid #E5E7EB',
+                    }}
+                  >
+                    <Typography variant="body2" color="text.primary" sx={{ whiteSpace: 'pre-wrap' }}>
+                      {provenance.userContextText}
+                    </Typography>
+                  </Box>
+                )}
+              </Box>
+            ) : (
+              <Box>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                  Nội dung đã che thông tin nhạy cảm
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                  Số điện thoại, số tài khoản hoặc định danh cá nhân (nếu có) đã được ẩn bớt trước khi lưu.
+                </Typography>
+                <Box
+                  sx={{
+                    p: 1.75,
+                    borderRadius: 2.5,
+                    bgcolor: '#F8F9FC',
+                    border: '1px solid #E5E7EB',
+                  }}
+                >
+                  <HighlightedSourceText text={result.sourceTextRedacted} highlights={highlights} />
+                </Box>
+              </Box>
+            )
           ) : (
             <Box>
               <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>

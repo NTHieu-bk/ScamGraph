@@ -431,27 +431,102 @@ test.describe('ScamGraph V5 M2.1 — Consumer UX E2E, Breakpoints & Visual QA', 
     await assertNoHorizontalOverflow(page);
   });
 
-  test('M5 Image Intelligence V5: upload synthetic PNG -> extract -> review/edit -> Protect result + mobile 390x844', async ({
+  test('Unified Multimodal AI Input V5: empty composer -> attach image -> AI processing state -> single-submit Protect result from image + Text+Image + Mobile 390x844', async ({
     page,
   }) => {
+    const UNIFIED_SHOT_DIR = path.resolve(process.cwd(), '../../docs/screenshots/v5-unified');
+    fs.mkdirSync(UNIFIED_SHOT_DIR, { recursive: true });
     const fixturePng = path.resolve(process.cwd(), '../../tests/fixtures/synthetic_chat_scam.png');
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/protect');
 
-    await page.getByRole('tab', { name: /Hình ảnh/i }).click();
+    // Verify zero tabs, zero OCR extraction button, unified placeholder present
+    await expect(page.getByRole('tab')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Trích xuất văn bản/i })).toHaveCount(0);
+    await expect(page.getByText(/15 báo cáo/i)).toHaveCount(0);
+    await expect(
+      page.getByPlaceholder('Dán tin nhắn, mô tả tình huống hoặc gửi ảnh chụp màn hình...')
+    ).toBeVisible();
+    await expect(page.getByTestId('composer-attach-button')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // Screenshot 1: Unified composer without image
+    await page.screenshot({
+      path: path.join(UNIFIED_SHOT_DIR, '01-unified-composer-empty.png'),
+      fullPage: true,
+    });
+
+    // Attach PNG image -> inline thumbnail preview inside composer (NO provider call yet!)
     await page.getByTestId('protect-image-file-input').setInputFiles(fixturePng);
-    await page.getByLabel(/Tôi xác nhận đây là ảnh dữ liệu giả lập/).check();
-    await page.getByRole('button', { name: 'Trích xuất văn bản từ ảnh' }).click();
+    await expect(page.getByTestId('composer-image-preview')).toBeVisible();
+    await expect(page.getByTestId('extracted-text-review')).toHaveCount(0);
 
-    await expect(page.getByTestId('extracted-text-review')).toBeVisible({ timeout: 15_000 });
-    const reviewBox = page.getByRole('textbox', { name: /Văn bản trích xuất từ ảnh để kiểm tra/i });
-    const currentText = await reviewBox.inputValue();
-    expect(currentText.length).toBeGreaterThan(20);
-    await reviewBox.fill(`${currentText}\n[Đã rà soát thủ công trước khi gửi phân tích]`);
+    // Screenshot 2: Unified composer with attached image
+    await page.screenshot({
+      path: path.join(UNIFIED_SHOT_DIR, '02-unified-composer-with-image.png'),
+      fullPage: true,
+    });
 
-    await page.getByRole('button', { name: 'Kiểm tra nội dung đã rà soát với AI' }).click();
-    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({ timeout: 20_000 });
+    // Capture Mobile 390x844 screenshot of unified composer with image + verify zero overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(UNIFIED_SHOT_DIR, '05-mobile-layout.png'),
+      fullPage: true,
+    });
 
+    // Return to desktop, add gentle route delay to deterministically capture Screenshot 3 (AI processing state)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/v1/inputs/image/extract', async (route) => {
+      await new Promise((r) => setTimeout(r, 900));
+      await route.continue();
+    });
+
+    await page.getByRole('checkbox').check();
+    await page.getByTestId('composer-submit-button').click();
+
+    await expect(page.getByTestId('protect-analyzing-view')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText(/ScamGraph đang kiểm tra nội dung của bạn\.\.\./i)).toBeVisible();
+    await expect(page.getByTestId('protect-analyzing-stage')).toContainText('Đang đọc nội dung ảnh...');
+
+    // Screenshot 3: Unified AI processing state
+    await page.screenshot({
+      path: path.join(UNIFIED_SHOT_DIR, '03-ai-processing-state.png'),
+      fullPage: true,
+    });
+
+    // Single-submit flows straight into standard Protect result (NO intermediate OCR screen!)
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId('extracted-text-review')).toHaveCount(0);
+    await expect(page.getByTestId('image-evidence-provenance-note')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bạn nên làm gì ngay?' })).toBeVisible();
+
+    // Screenshot 4: Protect result from image
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: path.join(UNIFIED_SHOT_DIR, '04-protect-result-from-image.png'),
+      fullPage: true,
+    });
+
+    // Verify Text + Image combined single-submit works cleanly too
+    await page.unroute('**/api/v1/inputs/image/extract');
+    await page.getByRole('button', { name: 'Kiểm tra nội dung khác' }).click();
+    await expect(page.getByTestId('composer-image-preview')).toHaveCount(0);
+    await page
+      .getByRole('textbox')
+      .fill('Tin nhắn trong ảnh này có phải lừa đảo hoàn tiền không?');
+    await page.getByTestId('protect-image-file-input').setInputFiles(fixturePng);
+    await expect(page.getByTestId('composer-image-preview')).toBeVisible();
+    await page.getByRole('checkbox').check();
+    await page.getByTestId('composer-submit-button').click();
+    await expect(page.getByRole('heading', { name: 'Khoan chuyển tiền!' })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Verify mobile layout on result state has zero overflow
     await page.setViewportSize({ width: 390, height: 844 });
     await assertNoHorizontalOverflow(page);
   });

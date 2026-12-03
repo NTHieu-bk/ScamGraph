@@ -13,8 +13,9 @@ import {
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import type { ReportListItem } from '../../api/types';
-import { formatHistoryOutcomeLabel } from './protectUtils';
+import { formatHistoryOutcomeLabel, formatHistoryPreviewText } from './protectUtils';
 
 interface ProtectHistoryDrawerProps {
   open: boolean;
@@ -125,6 +126,7 @@ export function ProtectHistoryDrawer({
             <Stack spacing={1.25}>
               {items.map((item) => {
                 const outcome = formatHistoryOutcomeLabel(item.status, item.latestRiskLevel);
+                const preview = formatHistoryPreviewText(item.previewText);
                 const selected = activeReportId === item.reportId;
                 return (
                   <Box
@@ -157,13 +159,24 @@ export function ProtectHistoryDrawer({
                       spacing={1}
                       sx={{ mb: 0.75 }}
                     >
-                      <Chip
-                        size="small"
-                        color={outcome.tone === 'default' ? undefined : outcome.tone}
-                        variant={outcome.tone === 'default' ? 'outlined' : 'filled'}
-                        label={outcome.label}
-                        sx={{ fontWeight: 700, fontSize: '0.75rem' }}
-                      />
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <Chip
+                          size="small"
+                          color={outcome.tone === 'default' ? undefined : outcome.tone}
+                          variant={outcome.tone === 'default' ? 'outlined' : 'filled'}
+                          label={outcome.label}
+                          sx={{ fontWeight: 700, fontSize: '0.75rem' }}
+                        />
+                        {preview.isImageOrigin && (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            icon={<ImageOutlinedIcon sx={{ fontSize: '14px !important' }} />}
+                            label="Ảnh"
+                            sx={{ fontWeight: 600, fontSize: '0.72rem', height: 22 }}
+                          />
+                        )}
+                      </Stack>
                       <Typography variant="caption" color="text.secondary">
                         {formatShortTime(item.createdAt)}
                       </Typography>
@@ -178,7 +191,7 @@ export function ProtectHistoryDrawer({
                         overflow: 'hidden',
                       }}
                     >
-                      {item.previewText}
+                      {preview.label}
                     </Typography>
                   </Box>
                 );

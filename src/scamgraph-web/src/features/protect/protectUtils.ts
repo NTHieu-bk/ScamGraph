@@ -10,6 +10,251 @@ import type {
 } from '../../api/types';
 
 export const MAX_PROTECT_TEXT_LENGTH = 4000;
+export const MAX_UPLOAD_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MiB
+export const USER_CONTEXT_MARKER = '[NGỮ CẢNH NGƯỜI DÙNG]';
+export const IMAGE_CONTENT_MARKER = '[NỘI DUNG AI ĐỌC TỪ ẢNH]';
+
+const ACCEPTED_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg']);
+
+export type ProtectAnalyzingStage =
+  | 'reading_image'
+  | 'checking_indicators'
+  | 'matching_knowledge'
+  | 'loading_history';
+
+export type ProtectSourceOrigin = 'user_text' | 'image_extracted' | 'combined';
+
+export interface ParsedSourceProvenance {
+  origin: ProtectSourceOrigin;
+  userContextText: string | null;
+  imageSectionStart: number | null;
+}
+
+export function validateImageAttachment(
+  file: File | null | undefined
+): { valid: true; file: File } | { valid: false; message: string } {
+  if (!file) {
+    return { valid: false, message: 'Vui lòng chọn một tệp ảnh PNG hoặc JPEG hợp lệ.' };
+  }
+
+  const typeLower = (file.type || '').trim().toLowerCase();
+  const nameLower = (file.name || '').trim().toLowerCase();
+  const extMatch = nameLower.match(/\.([a-z0-9]+)$/);
+  const ext = extMatch ? `.${extMatch[1]}` : '';
+  const hasAllowedExt = ext === '.png' || ext === '.jpg' || ext === '.jpeg';
+
+  if (typeLower && !ACCEPTED_IMAGE_MIME_TYPES.has(typeLower)) {
+    return {
+      valid: false,
+      message: 'Chỉ hỗ trợ ảnh chụp màn hình định dạng PNG hoặc JPEG (.png, .jpg, .jpeg).',
+    };
+  }
+  if (ext && !hasAllowedExt) {
+    return {
+      valid: false,
+      message: 'Chỉ hỗ trợ ảnh chụp màn hình định dạng PNG hoặc JPEG (.png, .jpg, .jpeg).',
+    };
+  }
+  if (!typeLower && !hasAllowedExt) {
+    return {
+      valid: false,
+      message: 'Chỉ hỗ trợ ảnh chụp màn hình định dạng PNG hoặc JPEG (.png, .jpg, .jpeg).',
+    };
+  }
+  if (file.size <= 0) {
+    return { valid: false, message: 'Tệp ảnh rỗng. Vui lòng chọn ảnh khác.' };
+  }
+  if (file.size > MAX_UPLOAD_IMAGE_BYTES) {
+    return {
+      valid: false,
+      message: 'Ảnh vượt quá giới hạn 2 MB. Vui lòng chọn ảnh có dung lượng nhỏ hơn.',
+    };
+  }
+
+  return { valid: true, file };
+}
+
+function passesLuhn(digits: string): boolean {
+  let sum = 0;
+  let alternate = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = digits.charCodeAt(i) - 48;
+    if (alternate) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alternate = !alternate;
+  }
+  return sum % 10 === 0;
+}
+
+const CLIENT_SECRET_REGEX =
+  /\b(?:otp|mã\s*otp|mã\s*xác\s*thực|pin|mật\s*khẩu|password|cvv|cvc)(?:\s*[:=-]\s*[0-9a-zA-Z@#$%^&*]{4,20}|\s+(?=[0-9a-zA-Z@#$%^&*]*\d)[0-9a-zA-Z@#$%^&*]{4,20})\b/i;
+const CLIENT_CARD_CANDIDATE_REGEX = /\b(?:\d[ -]*?){15,19}\b/g;
+
+export function containsProhibitedSecret(rawInput: string): {
+  rejected: boolean;
+  code?: string;
+  message?: string;
+} {
+  const normalized = rawInput.normalize('NFKC').trim();
+  if (!normalized) return { rejected: false };
+
+  if (CLIENT_SECRET_REGEX.test(normalized)) {
+    return {
+      rejected: true,
+      code: 'SENSITIVE_SECRET_DETECTED',
+      message:
+        'Phát hiện thông tin nhạy cảm (OTP/PIN/mật khẩu/CVV). Vui lòng xóa dữ liệu thực và chỉ sử dụng nội dung giả lập ẩn danh.',
+    };
+  }
+
+  const cardMatches = normalized.match(CLIENT_CARD_CANDIDATE_REGEX);
+  if (cardMatches) {
+    for (const candidate of cardMatches) {
+      const digitsOnly = candidate.replace(/\D/g, '');
+      if (digitsOnly.length >= 15 && digitsOnly.length <= 19 && passesLuhn(digitsOnly)) {
+        return {
+          rejected: true,
+          code: 'PAYMENT_CARD_DETECTED',
+          message:
+            'Phát hiện chuỗi số giống thẻ thanh toán thật. Phiên bản demo chỉ chấp nhận dữ liệu giả lập ẩn danh (ví dụ DEMO_ACCOUNT_001).',
+        };
+      }
+    }
+  }
+
+  return { rejected: false };
+}
+
+export function composeMultimodalPayload(
+  userText: string,
+  extractedImageText: string | null,
+  maxLength = MAX_PROTECT_TEXT_LENGTH
+):
+  | { ok: true; payloadText: string; origin: ProtectSourceOrigin }
+  | { ok: false; errorMessage: string } {
+  const trimmedUser = userText.trim();
+  const trimmedImage = (extractedImageText ?? '').trim();
+
+  if (!trimmedUser && !trimmedImage) {
+    return {
+      ok: false,
+      errorMessage: 'Vui lòng nhập nội dung tin nhắn hoặc đính kèm ảnh chụp màn hình cần kiểm tra.',
+    };
+  }
+
+  if (trimmedUser && !trimmedImage) {
+    if (trimmedUser.length > maxLength) {
+      return {
+        ok: false,
+        errorMessage: `Nội dung đang vượt quá ${maxLength.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn đoạn hội thoại trọng tâm.`,
+      };
+    }
+    return { ok: true, payloadText: trimmedUser, origin: 'user_text' };
+  }
+
+  if (!trimmedUser && trimmedImage) {
+    const payload = trimmedImage.startsWith(IMAGE_CONTENT_MARKER)
+      ? trimmedImage
+      : `${IMAGE_CONTENT_MARKER}\n${trimmedImage}`;
+    if (payload.length > maxLength) {
+      return {
+        ok: false,
+        errorMessage: `Nội dung chữ đọc từ ảnh (${payload.length.toLocaleString('vi-VN')} ký tự) vượt quá giới hạn ${maxLength.toLocaleString('vi-VN')} ký tự nên không thể phân tích trọn vẹn mà không cắt bớt. Vui lòng cắt gọn ảnh chụp hoặc dán đoạn nội dung trọng tâm.`,
+      };
+    }
+    return { ok: true, payloadText: payload, origin: 'image_extracted' };
+  }
+
+  const imageBody = trimmedImage.startsWith(IMAGE_CONTENT_MARKER)
+    ? trimmedImage.slice(IMAGE_CONTENT_MARKER.length).trim()
+    : trimmedImage;
+  const combined = `${USER_CONTEXT_MARKER}\n${trimmedUser}\n\n${IMAGE_CONTENT_MARKER}\n${imageBody}`;
+  if (combined.length > maxLength) {
+    return {
+      ok: false,
+      errorMessage: `Tổng độ dài mô tả của bạn và nội dung đọc từ ảnh (${combined.length.toLocaleString('vi-VN')} ký tự) vượt quá giới hạn ${maxLength.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn ghi chú hoặc cắt ảnh ngắn hơn để tránh mất nội dung quan trọng.`,
+    };
+  }
+  return { ok: true, payloadText: combined, origin: 'combined' };
+}
+
+export function parseSourceProvenance(
+  sourceTextRedacted: string | null | undefined
+): ParsedSourceProvenance {
+  const text = sourceTextRedacted ?? '';
+  const userIdx = text.indexOf(USER_CONTEXT_MARKER);
+  const imageIdx = text.indexOf(IMAGE_CONTENT_MARKER);
+
+  if (userIdx >= 0 && imageIdx > userIdx) {
+    const userSlice = text.slice(userIdx + USER_CONTEXT_MARKER.length, imageIdx).trim();
+    return {
+      origin: 'combined',
+      userContextText: userSlice.length > 0 ? userSlice : null,
+      imageSectionStart: imageIdx,
+    };
+  }
+
+  if (imageIdx >= 0 || text.trimStart().startsWith('[DỮ LIỆU GIẢ LẬP TRÍCH XUẤT TỪ ẢNH]')) {
+    return {
+      origin: 'image_extracted',
+      userContextText: null,
+      imageSectionStart: imageIdx >= 0 ? imageIdx : 0,
+    };
+  }
+
+  return {
+    origin: 'user_text',
+    userContextText: text.length > 0 ? text : null,
+    imageSectionStart: null,
+  };
+}
+
+export function isIndicatorFromImage(
+  indicator: IndicatorEvidence,
+  provenance: ParsedSourceProvenance
+): boolean {
+  if (provenance.origin === 'image_extracted') return true;
+  if (provenance.origin === 'user_text') return false;
+  if (indicator.spanStart !== null && provenance.imageSectionStart !== null) {
+    return indicator.spanStart >= provenance.imageSectionStart;
+  }
+  return true;
+}
+
+export function formatHistoryPreviewText(rawPreview: string): {
+  label: string;
+  isImageOrigin: boolean;
+} {
+  const trimmed = (rawPreview ?? '').trim();
+  const parsed = parseSourceProvenance(trimmed);
+
+  if (parsed.origin === 'combined') {
+    const cleaned = (parsed.userContextText ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      label: cleaned ? `${cleaned} (kèm ảnh chụp)` : 'Nội dung kết hợp văn bản và ảnh chụp màn hình',
+      isImageOrigin: true,
+    };
+  }
+
+  if (parsed.origin === 'image_extracted') {
+    const stripped = trimmed
+      .replace(IMAGE_CONTENT_MARKER, '')
+      .replace('[DỮ LIỆU GIẢ LẬP TRÍCH XUẤT TỪ ẢNH]', '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      label: stripped ? `Ảnh chụp: ${stripped}` : 'Ảnh chụp màn hình đã kiểm tra',
+      isImageOrigin: true,
+    };
+  }
+
+  return { label: trimmed, isImageOrigin: false };
+}
 
 export type ProtectOutcomeTier =
   | 'suspicious'
@@ -470,6 +715,35 @@ export function mapProtectError(err: unknown): MappedProtectError {
         code: code || 'UNSUPPORTED_IMAGE_TYPE',
         retryable: false,
         message: detail || 'Hệ thống chỉ hỗ trợ ảnh chụp định dạng PNG hoặc JPEG.',
+      };
+    }
+    if (code === 'IMAGE_UNREADABLE') {
+      return {
+        status: 422,
+        code,
+        retryable: false,
+        message:
+          'Không thể đọc rõ nội dung chữ trong ảnh này. Bạn có thể thay bằng ảnh chụp rõ nét hơn hoặc nhập trực tiếp nội dung tin nhắn để kiểm tra.',
+      };
+    }
+    if (code === 'SENSITIVE_SECRET_DETECTED' || code === 'PAYMENT_CARD_DETECTED') {
+      return {
+        status: 422,
+        code,
+        retryable: false,
+        message:
+          detail ||
+          'Phát hiện thông tin nhạy cảm (OTP, mật khẩu hoặc số thẻ thanh toán). Vui lòng loại bỏ dữ liệu thật và chỉ sử dụng dữ liệu giả lập.',
+      };
+    }
+    if (code === 'INVALID_IMAGE') {
+      return {
+        status: 422,
+        code,
+        retryable: false,
+        message:
+          detail ||
+          'Tệp ảnh không hợp lệ hoặc vượt giới hạn kích thước khung hình. Vui lòng thay bằng ảnh PNG/JPEG tĩnh hợp lệ.',
       };
     }
     if (status === 422 || code === 'TEXT_TOO_LONG' || code === 'INVALID_INPUT') {
